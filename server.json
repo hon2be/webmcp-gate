@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.hon2be/webmcp-gate",
+  "description": "Use a logged-in web app tab's tools from MCP agents. A person approves risky actions in the page.",
+  "repository": {
+    "url": "https://github.com/hon2be/webmcp-gate",
+    "source": "github",
+    "subfolder": "packages/server"
+  },
+  "version": "0.1.0-alpha.2",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@webmcp-gate/server",
+      "version": "0.1.0-alpha.2",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

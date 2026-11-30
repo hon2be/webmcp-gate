@@ -1,0 +1,46 @@
+{
+    "name": "@webmcp-gate/protocol",
+    "version": "0.1.0-alpha.2",
+    "description": "Message shapes, constants and the connection string of the webmcp-gate WebSocket protocol, a mutual HMAC handshake between a web page and a local relay",
+    "keywords": [
+        "webmcp",
+        "mcp",
+        "websocket",
+        "protocol",
+        "hmac",
+        "agent-tools"
+    ],
+    "homepage": "https://github.com/hon2be/webmcp-gate#readme",
+    "bugs": {
+        "url": "https://github.com/hon2be/webmcp-gate/issues"
+    },
+    "license": "MIT",
+    "type": "module",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/hon2be/webmcp-gate.git",
+        "directory": "packages/protocol"
+    },
+    "engines": {
+        "node": ">=20"
+    },
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.mjs"
+        }
+    },
+    "types": "./dist/index.d.ts",
+    "files": [
+        "dist",
+        "README.md",
+        "LICENSE"
+    ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "typecheck": "tsc --noEmit",
+        "build": "node build.mjs"
+    }
+}

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- no favicon file, and this stops the browser from asking for one (a 404 in the console) -->
+    <link rel="icon" href="data:,">
+    <title>WebMCP Gate hello example</title>
+    <style>
+        :root { color-scheme: light dark; }
+        body { font: 16px/1.6 system-ui, sans-serif; max-width: 40rem; margin: 0 auto; padding: 16px; word-break: keep-all; overflow-wrap: break-word; }
+        input { width: 100%; box-sizing: border-box; padding: 8px; font: inherit; }
+        button { padding: 8px 16px; font: inherit; margin-top: 8px; }
+        ul { padding-left: 1.25rem; }
+        .muted { opacity: 0.7; }
+    </style>
+</head>
+<body>
+    <h1>Hello</h1>
+    <p>This page has one tool, <code>demo.echo</code>. Ask your agent for the connection status, paste the connection string below, press Connect, then ask the agent to read <code>demo.echo</code>.</p>
+    <label for="connection">Connection string</label>
+    <input id="connection" placeholder="wgate1.41357.XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off" spellcheck="false">
+    <button id="connect" type="button">Connect</button>
+    <p>Status: <strong id="state">Not connected</strong></p>
+    <h2>What the agent did</h2>
+    <ul id="calls"><li class="muted">Nothing yet</li></ul>
+
+    <script type="module">
+        import { connectBridge } from "/webmcp-gate-client.mjs";
+        import { createTools } from "./tools.js";
+
+        const MESSAGES = {
+            connecting: "Connecting",
+            connected: "Connected",
+            blocked: "Blocked. Allow access to the local network in the browser, then connect again",
+            unreachable: "Cannot reach the relay. Is the agent running in the server folder?",
+            "bad-code": "The relay refused this connection string",
+            "bad-protocol": "The relay speaks a different protocol version",
+            replaced: "Another tab took over the connection",
+            closed: "Closed",
+        };
+        const stateEl = document.getElementById("state");
+        const callsEl = document.getElementById("calls");
+        let controller = null;
+
+        function logCall(name, input) {
+            if (callsEl.querySelector(".muted")) callsEl.textContent = "";
+            const item = document.createElement("li");
+            item.textContent = `${name} ${JSON.stringify(input)}`;
+            callsEl.append(item);
+        }
+
+        document.getElementById("connect").addEventListener("click", async () => {
+            controller?.abort();
+            controller = new AbortController();
+            try {
+                const host = connectBridge({
+                    connection: document.getElementById("connection").value.trim(),
+                    signal: controller.signal,
+                    onState: (state) => (stateEl.textContent = MESSAGES[state] ?? state),
+                });
+                for (const tool of createTools({ onCall: logCall })) await host.registerTool(tool);
+            } catch {
+                stateEl.textContent = "That does not look like a connection string";
+            }
+        });
+    </script>
+</body>
+</html>

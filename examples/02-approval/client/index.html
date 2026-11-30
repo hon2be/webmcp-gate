@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- no favicon file, and this stops the browser from asking for one (a 404 in the console) -->
+    <link rel="icon" href="data:,">
+    <title>WebMCP Gate approval example</title>
+    <style>
+        :root { color-scheme: light dark; }
+        body { font: 16px/1.6 system-ui, sans-serif; max-width: 40rem; margin: 0 auto; padding: 16px; word-break: keep-all; overflow-wrap: break-word; }
+        input { width: 100%; box-sizing: border-box; padding: 8px; font: inherit; }
+        button { padding: 8px 16px; font: inherit; margin-top: 8px; }
+        ol { padding-left: 1.5rem; }
+        .muted { opacity: 0.7; }
+    </style>
+</head>
+<body>
+    <h1>Approval</h1>
+    <p>Deleting a note changes this page, so the agent cannot do it alone. When it asks, this page shows a dialog and you decide. Connect first: ask your agent for the connection status, paste the string below and press Connect.</p>
+    <label for="connection">Connection string</label>
+    <input id="connection" placeholder="wgate1.41357.XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off" spellcheck="false">
+    <button id="connect" type="button">Connect</button>
+    <p>Status: <strong id="state">Not connected</strong></p>
+    <h2>Notes</h2>
+    <ol id="notes"></ol>
+
+    <script type="module">
+        import { connectBridge } from "/webmcp-gate-client.mjs";
+        import { createTools } from "./tools.js";
+
+        const MESSAGES = {
+            connecting: "Connecting",
+            connected: "Connected",
+            blocked: "Blocked. Allow access to the local network in the browser, then connect again",
+            unreachable: "Cannot reach the relay. Is the agent running in the server folder?",
+            "bad-code": "The relay refused this connection string",
+            "bad-protocol": "The relay speaks a different protocol version",
+            replaced: "Another tab took over the connection",
+            closed: "Closed",
+        };
+        const notes = ["Buy milk", "Call the dentist", "Water the plants"];
+        const stateEl = document.getElementById("state");
+        const notesEl = document.getElementById("notes");
+        let controller = null;
+
+        function render() {
+            notesEl.textContent = "";
+            if (!notes.length) {
+                const empty = document.createElement("li");
+                empty.className = "muted";
+                empty.textContent = "No notes left";
+                notesEl.append(empty);
+            }
+            for (const text of notes) {
+                const item = document.createElement("li");
+                item.textContent = text;
+                notesEl.append(item);
+            }
+        }
+        render();
+
+        document.getElementById("connect").addEventListener("click", async () => {
+            controller?.abort();
+            controller = new AbortController();
+            try {
+                const host = connectBridge({
+                    connection: document.getElementById("connection").value.trim(),
+                    signal: controller.signal,
+                    onState: (state) => (stateEl.textContent = MESSAGES[state] ?? state),
+                });
+                const tools = createTools({ notes, ask: (message) => window.confirm(message), onChange: render });
+                for (const tool of tools) await host.registerTool(tool);
+            } catch {
+                stateEl.textContent = "That does not look like a connection string";
+            }
+        });
+    </script>
+</body>
+</html>

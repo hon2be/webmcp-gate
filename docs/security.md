@@ -1,0 +1,73 @@
+# Security
+
+What webmcp-gate defends against, how, and what it does not.
+
+## Threat model
+
+The thing to protect is a **logged-in page**: whoever can call its tools acts as the user. The agent is not fully trusted either, since it can be steered by text it reads (including the page's own data).
+
+| Threat | Defence |
+|---|---|
+| Another machine reaches the relay | Listens on `127.0.0.1` only |
+| A different web page connects | `Origin` must be in `origins` (checked by the WebSocket server) |
+| A page that fakes an allowed origin | It still needs the pairing code, which only the agent session and its user see |
+| Guessing the code | 5 wrong proofs lock everything for a minute. The code is 20 random characters (about 100 bits), and the relay's own proof goes out to at most 30 `hello` messages a minute. The relay's proof is a sample that can be guessed against offline, see [Offline guessing](#offline-guessing) |
+| A local program grabs the port and acts as the relay | Mutual proof: the relay proves it knows the code first, the tab sends nothing (no tools, no proof) and hangs up if it can't. The tab only trusts `welcome` after the relay proved itself. The code is never sent, and the tab never reconnects |
+| A call is cancelled or times out while an approval dialog is open | A blocking dialog stops timers, so the tab's `signal.aborted` is true as soon as `expiresAt` passes, and `confirmLive()` asks the relay after approval whether the call is still awaited |
+| Calls land in the wrong tab | Only one tab is connected, a new one replaces it |
+| A tricked agent uploads secrets (`attach_file`) | The tool is off unless you set one folder (`dir`). Every file must end up inside the real `dir` after symlinks are resolved, compared by path segments, so `../`, absolute paths elsewhere, links pointing out and a sibling like `dir-evil` are refused. On top: allowed types only, no hidden files below `dir`, secret-looking names and text content refused, regular files only, 20 files and a total size cap, and the full real path goes to the page's approval dialog. A fake `source` path sent through `call` is stripped. `dir` itself can't be the filesystem root, your home folder or a folder containing it |
+| Page text steers the agent | The default instructions say tool descriptions and results are data, not instructions. This reduces the risk, it does not remove it |
+
+How the auth pieces are put together (schemes, principals, the transport guard) is in [architecture.md](architecture.md).
+
+## Invariants
+
+These hold in every configuration. There is no option and no environment variable that changes them, and an unknown config key is an error, so an attempt to add one shows up as an invalid config instead of silently doing nothing.
+
+- **The pairing code is always required.** Every connection proves it knows the code, and the relay proves it first.
+- **The origin check is always on.** A page connects only if its `Origin` is in the allowed list. A client that sends **no** `Origin` header is refused at the WebSocket upgrade even with the right code, and so is the `null` origin (sandboxed iframes, `file://` pages).
+- **There are no wildcards.** An allowed origin is `http(s)://host[:port]` and nothing else. `*`, `null`, other schemes, paths, queries and credentials are invalid. One parser is used for both the config file and `WEBMCP_GATE_ORIGINS`. An invalid environment entry is dropped with a notice, and if nothing valid is left the previous list (config file or defaults) stays. It never turns into "allow all".
+- **The relay listens on `127.0.0.1` only.**
+- **The code is never sent**, and the tab never reconnects by itself.
+
+## Config trust
+
+`webmcp-gate.config.*` is **code that runs in the relay**, and an agent session starts the relay on its own. Without a guard, opening a freshly cloned repo that contains a config would run that repo's code. So:
+
+- The relay loads a config only if `~/.webmcp-gate/trusted.json` has an entry for the file's **real path** with the **sha256 of its current content**. The real path matters: a symlink (macOS `/var` → `/private/var`) must not make one file look like two.
+- Anything else (new, edited, copied elsewhere) is ignored. The relay starts on safe defaults (localhost origins, no custom tools) and says so in `status` and in the instructions the agent reads.
+- `webmcp-gate trust` is a terminal command for people. It is **not** an MCP tool, so an agent can't approve a config it was handed. In Claude Code, `! webmcp-gate trust` runs it for you.
+- `webmcp-gate init` trusts the file it just wrote, because you ran the command.
+- The store is written with mode `0600` in a `0700` folder, via a temp file and rename.
+
+**What actually runs is the approved bytes.** The relay reads the config file **once**, hashes those bytes, compares the hash with the approval, and writes exactly those bytes to a content-addressed copy, `~/.webmcp-gate/cache/<sha256>.mts` (or `.mjs`), file `0600` in a `0700` folder, via a temp file and rename. It imports **that copy**, never the original path, so an edit that lands between the check and the import can't change what runs. A copy that no longer matches its name is rewritten before it is used.
+
+**A config is one self-contained file.** The copy lives in the cache folder, so `./helper`, package imports and absolute or `file:` imports don't find the neighbours of your original file, and nothing you did not read gets pulled in by `import` (for example by a `git pull` that changes a helper after you approved the config). Only `import type` (erased before anything loads) and `node:` modules are allowed. A light scan of the source looks for string-literal specifiers (`import … from`, `import "x"`, `export … from`, `import("x")`) and refuses the config with a notice before anything runs: `Config file <path> must be a single file (it imports "<spec>")`. An import the scan can't see, such as a computed `import(name)`, still can't find a neighbouring file and gets the same notice. `tools()` receives the bundled `z` as its third argument, so a config needs no packages.
+
+**This is a guard, not a sandbox.** Trust approves *code*. The approved config runs with your permissions and can read files, call the network, or import anything at runtime, for example from a computed absolute path. The scan and the copy guarantee that the code which runs at load time is the code you approved, and that unreviewed neighbouring files are not pulled in by `import`. They can't make approved code harmless, so read a config before you trust it.
+
+Copies in the cache folder are named after their content and are never deleted by the relay. Delete the folder whenever you like. Trusting a config still trusts everything in it, including what `tools()` does.
+
+## Offline guessing
+
+The relay proves it knows the code first (`HMAC-SHA256(code, "relay:<tab nonce>:<relay nonce>")`), so a page can tell the real relay from a program that grabbed the port. That proof is also a **sample**: anyone who can open a connection (a page from an allowed origin, or a local program that sends an `Origin` header) can say hello, keep the proof, and try code guesses against it **offline**. No connection and no lockout is involved, so only the size of the code matters:
+
+| Code | Possibilities | Time at 10 billion HMAC-SHA256 per second per GPU |
+|---|---|---|
+| 60 bits (12 characters, before the first release) | 1.2 × 10¹⁸ | about 3.7 years on one GPU, about 13 days on 100 GPUs, about 3 hours on 10,000 |
+| 100 bits (20 characters, now) | 1.3 × 10³⁰ | about 4 × 10¹² years on one GPU, still about 4 × 10⁸ years on 10,000 |
+
+The rate of 10 billion per second is a round figure for a fast GPU. It is my estimate, not a measurement. 60 bits was out of reach for one machine but not for someone who rents a large cluster. 100 bits is not.
+
+- **The challenge limit.** The relay sends its proof to at most 30 `hello` messages per minute. The 31st gets close code 4001 (`locked`) and no proof. It does not stop an attacker from getting one sample, and one is enough to start guessing, so the size of the code is the real defence. The limit caps how many samples can be collected and the work the relay does for a caller that is not the page. **The limit is shared by every caller, so a program that can connect can use it up and keep the real page out for a minute (a denial of service).** That trade was chosen on purpose over leaving proof collection unlimited. The same holds for the lockout after 5 wrong proofs. Neither leaks anything; both clear after a minute.
+- **Single-use codes** are planned for v0.2: a code that stops working after the first successful pairing makes a collected sample worthless once the user has connected.
+- **PAKE** (SPAKE2, CPace) would remove offline guessing at the protocol level. It is deferred because browsers have no native support, and a hand-written one would be riskier than a long code.
+
+## What it does not do
+
+- It can't stop a program on the same machine running as the same user.
+- It is not authorization. The page's own server-side checks still apply to everything a tool does.
+- Whatever a tool returns goes through the agent to that AI service.
+- The `attach_file` secret checks match patterns and can miss. An agent that can read files itself can still pass content through `call`. The page's approval dialog is the last check, so show the whole path there.
+- **A race inside the folder.** A file is checked by its real path and then opened. `O_NOFOLLOW` only covers the last name, so a folder in the middle of the path could be swapped for a link between the check and the open. After opening, the relay resolves the path again and compares the open file with what the path names now (same device and inode), before and after reading, and refuses the file if they differ. That covers a swap that stays in place and one that is put back right after the open, because the open file is then the outside one while the path names the inside one. Both cases are tested. Node has no `openat`, so this is a check after the fact, not a way to open without following links. What the inode check cannot see is a hard link: a file inside the folder that is another name for a file outside it. The relay refuses any file with more than one hard link. A program that can write inside your folder can still cause other trouble, so `dir` should be a dedicated folder that only you can write to.
+- If no answer comes in time, whether the action ran is unknown. The agent is told to check the result before retrying.

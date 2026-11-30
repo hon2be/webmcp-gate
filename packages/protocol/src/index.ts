@@ -1,0 +1,61 @@
+/**
+ * Messages exchanged between the browser tab and the relay. See `docs/protocol.md`.
+ */
+
+/** Bump when the message shapes change. */
+export const PROTOCOL_VERSION = 1;
+
+/** WebSocket path on the relay. */
+export const SOCKET_PATH = "/bridge";
+
+/** Reasons the relay or the tab closes the socket. */
+export const CLOSE = {
+    badCode: 4001,
+    badProtocol: 4002,
+    replaced: 4003,
+    badMessage: 4004,
+} as const;
+
+/** A tool the tab publishes (WebMCP shape, same as `document.modelContext.registerTool`). */
+export interface TabTool {
+    name: string;
+    description: string;
+    inputSchema?: Record<string, unknown>;
+    annotations?: { readOnlyHint?: boolean; consequentialHint?: boolean; untrustedContentHint?: boolean };
+}
+
+/**
+ * Tab → relay.
+ * The pairing code is never sent, each side only proves it knows it. A program that grabbed the port
+ * can neither collect the code nor pose as the relay.
+ */
+export type TabMessage =
+    | { type: "hello"; protocol: number; nonce: string; title: string; url: string }
+    | { type: "auth"; proof: string }
+    | { type: "tools"; tools: TabTool[] }
+    | { type: "check"; id: string }
+    | { type: "result"; id: string; result?: unknown; error?: string };
+
+/** Relay → tab. The tab must not run a call after `expiresAt`. */
+export type BridgeMessage =
+    | { type: "challenge"; nonce: string; proof: string }
+    | { type: "welcome"; protocol: number }
+    | { type: "call"; id: string; name: string; input: Record<string, unknown>; expiresAt: number }
+    | { type: "checked"; id: string; ok: boolean }
+    | { type: "cancel"; id: string };
+
+/** Text fed to the HMAC. The side is mixed in so one proof can't be replayed in the other direction. */
+export const proofText = (side: "relay" | "tab", first: string, second: string): string => `${side}:${first}:${second}`;
+
+/** The string pasted into the page: `wgate1.<port>.<code>`. */
+export const formatConnection = (port: number, code: string): string => `wgate${PROTOCOL_VERSION}.${port}.${code}`;
+
+const CONNECTION = new RegExp(`^wgate${PROTOCOL_VERSION}\\.(\\d{2,5})\\.([0-9A-Z]{5}(?:-[0-9A-Z]{5}){3})$`);
+
+/** Parses a connection string, `null` if the shape is wrong. */
+export function parseConnection(text: string): { port: number; code: string } | null {
+    const match = CONNECTION.exec(text.trim());
+    if (!match) return null;
+    const port = Number(match[1]);
+    return port > 0 && port < 65_536 ? { port, code: match[2] } : null;
+}

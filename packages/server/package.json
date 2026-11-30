@@ -1,0 +1,62 @@
+{
+    "name": "@webmcp-gate/server",
+    "version": "0.1.0-alpha.2",
+    "mcpName": "io.github.hon2be/webmcp-gate",
+    "description": "Let Claude Code, Codex or any MCP agent use the tools of a web app you are logged in to. A local relay, and a person approves risky actions in the page. No browser extension",
+    "keywords": [
+        "mcp",
+        "model-context-protocol",
+        "webmcp",
+        "claude-code",
+        "codex",
+        "ai-agents",
+        "agent-tools",
+        "browser",
+        "websocket",
+        "relay",
+        "security",
+        "human-in-the-loop"
+    ],
+    "homepage": "https://github.com/hon2be/webmcp-gate#readme",
+    "bugs": {
+        "url": "https://github.com/hon2be/webmcp-gate/issues"
+    },
+    "license": "MIT",
+    "type": "module",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/hon2be/webmcp-gate.git",
+        "directory": "packages/server"
+    },
+    "engines": {
+        "node": ">=20"
+    },
+    "bin": {
+        "webmcp-gate": "dist/cli.mjs"
+    },
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.mjs"
+        }
+    },
+    "types": "./dist/index.d.ts",
+    "files": [
+        "dist",
+        "README.md",
+        "LICENSE"
+    ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "typecheck": "tsc --noEmit",
+        "build": "node build.mjs"
+    },
+    "dependencies": {
+        "@modelcontextprotocol/sdk": "^1.32.2",
+        "@webmcp-gate/protocol": "^0.1.0-alpha.2",
+        "ws": "^8.23.1",
+        "zod": "^3.25.0"
+    }
+}

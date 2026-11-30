@@ -1,0 +1,12 @@
+{
+    "name": "webmcp-gate",
+    "description": "WebMCP Gate: let your agent use the tools of a web app you are logged in to, with approval in the page",
+    "owner": { "name": "hon2be" },
+    "plugins": [
+        {
+            "name": "webmcp-gate",
+            "source": "./plugins/claude",
+            "description": "Let Claude Code use the tools of a web app you are logged in to. A local relay connects your tab to the agent, and a person approves risky actions in the page. No browser extension. Experimental alpha."
+        }
+    ]
+}

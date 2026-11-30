@@ -1,0 +1,34 @@
+# What was checked
+
+Experimental (`0.1.0-alpha.2`). Everything below was checked on macOS.
+
+## Checked
+
+- 164 end-to-end tests against the built bundle, with a fake tab and an independent protocol client.
+- The two example pages in headless Chrome 158 against a real relay: connect, `search`, `read`, and an approval dialog accepted and refused. No permission prompt appeared for `http://localhost:3000`.
+- The Codex plugin installed into an isolated Codex home (`codex plugin marketplace add`, `codex plugin add`). `codex mcp list` showed its working directory resolved to the plugin folder.
+- A live Codex session (Codex CLI 0.172.0, the default model of a ChatGPT login, `codex exec --ephemeral`, read-only sandbox) used the published server. It called `status`, ran `sleep` until a headless Chrome page connected, then `search` and `read` returned the page tool's answer. The server came from a one-run `-c mcp_servers` setting, not from the plugin loader. The real Codex config was unchanged.
+- A live Claude Code session (2.1.287, `claude -p --plugin-dir plugins/claude`) loaded the plugin, started its server from `.mcp.json` and made the same calls. Claude's settings, installed plugins and marketplaces were unchanged.
+- A clean `npm i` of the published `0.1.0-alpha.2` packages. `init`, `check` and an MCP handshake with the installed bin work (the five tools are listed), and so does `npx -y @webmcp-gate/server --help`.
+- plugin-scanner 3.61.0 (HOL): 91/100 for the plugin, 94/100 overall. The deductions are the prerelease version, which the scanner reports as not semver, and an empty `screenshots` list.
+
+## Not checked
+
+- A production app.
+- Headed Chrome, Firefox, Safari, Windows, Linux, and whether a browser allows a loopback `ws://` from an https page.
+- Pages on other origins, which may trigger Chrome's "local network access" prompt.
+- Approval of a changing action through a live agent. It was tested with a script acting as the agent.
+- A plugin that is installed, not just loaded for one session, in either agent.
+
+## Known limits
+
+- A program on the same machine under the same user is hard to stop. The pairing code is visible in the agent conversation.
+- Data the tab returns goes through the agent to that AI service.
+- It does not replace server-side authorization.
+- The `attach_file` secret check matches patterns and can miss. An agent that can read files itself can still send content through `call`. Read the path in the approval dialog.
+- The page must stay open. If no answer comes, whether the action ran is unknown, and the agent is told to check.
+- The proof uses WebCrypto, which browsers only offer on https pages and on `localhost`. A page served over plain `http` from another host cannot compute it with our client.
+- Chrome may ask for "local network access" when an https page connects to `127.0.0.1`.
+- Only one tab is controlled, and tabs on other origins are out of reach.
+
+More in [security.md](security.md).

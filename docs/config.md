@@ -1,0 +1,67 @@
+# Config reference
+
+File: `webmcp-gate.config.ts`, `.mts`, `.js` or `.mjs`, default export. The relay searches from its working directory upwards and uses the first match. `WEBMCP_GATE_CONFIG=<path>` picks a file instead. The file must be approved with `webmcp-gate trust` first, see [security.md](security.md).
+
+`.ts` files are read with Node's built-in type stripping, so they need **Node 22.18 or newer** (older Node: use `.mjs`) and can only use syntax that strips cleanly (no `enum`, no `namespace`). `satisfies Config` is fine.
+
+A config must be **one self-contained file**. It may use `import type` (erased before anything loads, e.g. `import type { Config } from "@webmcp-gate/server"`) and `node:` modules, nothing else. The relay runs a verified copy of exactly the bytes you approved from its cache folder, so `./helper`, packages (`zod`, or `@webmcp-gate/server` as a value) and absolute or `file:` paths can't be loaded, and the config is refused with a notice that names the import. Put the code in the config or in a `tools()` handler, and use the `z` that `tools()` gets as its third argument. `defineConfig` from `@webmcp-gate/server` is for code that builds a bridge itself, a config file uses `satisfies Config` instead. Why: [security.md](security.md#config-trust).
+
+Unknown keys are an error, so a typo doesn't silently do nothing. A problem in the config never stops the relay: it starts on defaults and `status` (and the agent's instructions) say what was wrong.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | string, 1-30 of `A-Za-z0-9_-` | `webmcp-gate` | Server name the agent sees. Claude Code names tools `mcp__plugin_<plugin>_<server>__<tool>` with a 64 char limit, so keep names short (tool names up to about 35 chars fit under the default names) |
+| `origins` | string[] (at least one) | `http://localhost:3000`, `http://localhost:5173` | Allowed page origins, `http(s)://host[:port]` and nothing else. A wildcard, `null`, a non-http(s) scheme, a path, query or credentials makes the whole config invalid (the relay then runs on the defaults). Replaces the defaults. Add production origins on purpose. A trailing `/` is dropped |
+| `instructions` | string | generic text | Shown to the agent. Say what your tool name prefixes mean |
+| `port` | integer 1024-65535 | `41357` | First port to try |
+| `portRange` | integer 1-100 | `10` | Ports to try. Each agent session needs its own relay |
+| `callTimeoutMs` | positive integer | `120000` | Limit of one call, approval time included |
+| `maxResultChars` | positive integer | `100000` | Longer results are cut with a note |
+| `extras.attachFile` | `{ dir, allowedTypes?, maxMb? }` | off | Turns on `attach_file`, see below. Without `dir` the tool is **not registered** |
+| `tools` | `(server, bridge, z) => void` | none | Registers your own MCP tools |
+
+## `tools(server, bridge, z)`
+
+- `server` is the SDK's `McpServer`. Use `server.registerTool(name, { description, inputSchema, annotations }, handler)` like in any MCP server. `inputSchema` is a zod shape (`{ field: z.string() }`).
+- `bridge.call(name, input?, signal?)` runs a tab tool (rejects with no tab, a missing tool or a timeout), `bridge.tools()` lists them (`null` with no tab), `bridge.status()` is what `status` returns.
+- `z` is the zod bundled with the relay, so no import or install is needed. A config can't import its own zod: it is a package import, so the config would be refused (see the single-file rule above).
+- Handlers run in the relay (Node), not in the page. A throw becomes an error result.
+- The names `status`, `search`, `describe`, `read`, `call` and `attach_file` are reserved. Registering one throws, registration stops there (tools before it stay), the relay still starts, and `status.warnings` says why.
+
+## `extras.attachFile`
+
+`attach_file` lets the agent hand a file to a tab tool whose `inputSchema.properties` has a `files` field. It is a **directory allowlist** and it is off unless you give it a folder.
+
+| Field | Meaning |
+|---|---|
+| `dir` | **Required.** The one folder the agent may attach from. Relative paths resolve against the folder of the config file, then symlinks are resolved |
+| `allowedTypes` | Extensions such as `[".png", ".pdf"]`. Default: every known type. An unknown extension turns the tool off |
+| `maxMb` | Total size per call, default 50 |
+
+- The tool is registered only when `dir` is set and usable. Otherwise it is **off** and a warning is added to `status.warnings`, to `status.notice` and to the instructions the agent reads (for example `attachFile is off: set extras.attachFile.dir ...`). The same happens when the folder is missing or is not a folder, or is the filesystem root, your home folder, or any folder that contains your home folder (too broad to be an allowlist).
+- **Point `dir` at a dedicated folder** (for example `./uploads`), never your home folder, a browser's download folder, or a project root. Whatever is in `dir` can be sent to the page.
+- `paths` are relative to `dir`, or absolute but still inside it. Each path is resolved with symlinks followed and must end up inside the real `dir`, compared by path segments (so `/a/uploads-evil` is not inside `/a/uploads`). `../`, absolute paths elsewhere, and links that point out are refused.
+- Also refused, as a second layer: hidden files and folders below `dir` (the location of `dir` itself may be hidden), types outside `allowedTypes`, secret-looking names, text files whose content looks like a token or key, non-regular files, more than 20 files, and more than `maxMb`.
+- The tab receives each file with its real path as `source`, for your approval dialog.
+
+## Environment variables
+
+They win over the file.
+
+| Name | Meaning |
+|---|---|
+| `WEBMCP_GATE_ORIGINS` | Comma separated, replaces `origins`. Parsed by the same strict rules as the file: an invalid entry (wildcard, `null`, path …) is **dropped** and a notice says so. If nothing valid is left the file's origins (or the defaults) stay, it never means "allow all" |
+| `WEBMCP_GATE_PORT` / `WEBMCP_GATE_PORT_RANGE` | Port settings |
+| `WEBMCP_GATE_TIMEOUT_MS` | `callTimeoutMs` |
+| `WEBMCP_GATE_CONFIG` | Config file path |
+| `WEBMCP_GATE_HOME` | Folder of `trusted.json` and of the verified config copies in `cache/`, default `~/.webmcp-gate` |
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `webmcp-gate` / `webmcp-gate serve` | Runs the relay (what the plugin runs) |
+| `webmcp-gate init [--mjs]` | Writes a starter config here and trusts it. Refuses to overwrite |
+| `webmcp-gate trust [path]` | Approves a config file as it is now |
+| `webmcp-gate check` | Prints the resolved config, trust state, and whether a port is free. Exit 1 on a notice or no free port |
+| `webmcp-gate install claude\|codex\|all [--source <src>] [--dry-run]` | Adds the marketplace and installs the plugin |
