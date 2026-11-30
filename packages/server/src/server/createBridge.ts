@@ -1,0 +1,66 @@
+/**
+ * Puts the relay together: the MCP server (stdio to the agent) and the tab link (WebSocket to the page).
+ */
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { createAuth, type Principal } from "../auth/index.ts";
+import type { ResolvedConfig } from "../config/types.ts";
+import { registerAttachFile, resolveAttachFile } from "../extras/attachFile.ts";
+import { RESERVED_TOOL_NAMES, registerMetaTools } from "./metaTools.ts";
+import { TabLink } from "./tabLink.ts";
+
+declare const __WEBMCP_GATE_VERSION__: string;
+/** Set by the build, `0.0.0` when run from source. */
+export const VERSION = typeof __WEBMCP_GATE_VERSION__ === "string" ? __WEBMCP_GATE_VERSION__ : "0.0.0";
+
+export interface Bridge {
+    server: McpServer;
+    link: TabLink;
+    /** Who is on the agent side. Over stdio that is whoever started the process. */
+    agent: Principal;
+    /** Problems that did not stop the relay (a custom tool or extra that failed to register). */
+    warnings: string[];
+}
+
+/** `server` for the config's `tools` hook. Reserved names fail with a clear message instead of a bare "already registered". */
+function guardNames(server: McpServer): McpServer {
+    return new Proxy(server, {
+        get(target, key) {
+            if (key !== "registerTool") return Reflect.get(target, key, target) as unknown;
+            return (name: string, ...rest: unknown[]) => {
+                if (RESERVED_TOOL_NAMES.includes(name)) throw new Error(`The tool name "${name}" is reserved by webmcp-gate.`);
+                return (target.registerTool as (...args: unknown[]) => unknown)(name, ...rest);
+            };
+        },
+    });
+}
+
+export async function createBridge(config: ResolvedConfig): Promise<Bridge> {
+    // the agent leg is stdio, where the process boundary is the check
+    const agentAuth = createAuth("process", "stdio");
+    const agent = await agentAuth.verifier.verify({ scheme: "process", value: "", context: {} });
+    if (!agent.ok) throw new Error(`The agent was refused: ${agent.failure.reason}`);
+    // settled before the server exists, so a "tool is off" reason can go into the instructions the agent reads
+    const attach = config.extras.attachFile ? await resolveAttachFile(config.extras.attachFile, config.source) : null;
+    const attachWarning = attach && !attach.ok ? attach.warning : null;
+    const notice = [config.notice, attachWarning].filter(Boolean).join(" ") || null;
+    const link = new TabLink({ ...config, notice });
+    const warnings = link.warnings;
+    if (attachWarning) warnings.push(attachWarning);
+    const server = new McpServer(
+        { name: config.name, version: VERSION },
+        // the agent may never call status, so a setup problem goes where it will see it
+        { instructions: notice ? `${config.instructions}\n\nSetup problem: ${notice}` : config.instructions },
+    );
+    registerMetaTools(server, link, config);
+    if (attach?.ok) registerAttachFile(server, link, attach.setup, config);
+    if (config.tools) {
+        try {
+            await config.tools(guardNames(server), link.api(), z);
+        } catch (error) {
+            // tools registered before the error stay
+            warnings.push(`Config tools failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
+    return { server, link, agent: agent.principal, warnings };
+}

@@ -1,0 +1,26 @@
+{
+    "name": "webmcp-gate",
+    "version": "0.1.0",
+    "description": "Connects the tools of a logged-in browser tab to the agent over a local WebSocket relay.",
+    "author": { "name": "hon2be", "url": "https://github.com/hon2be" },
+    "homepage": "https://github.com/hon2be/webmcp-gate",
+    "repository": "https://github.com/hon2be/webmcp-gate",
+    "license": "MIT",
+    "keywords": ["mcp", "webmcp", "browser", "bridge", "codex"],
+    "mcpServers": "./.mcp.json",
+    "interface": {
+        "displayName": "WebMCP Gate",
+        "shortDescription": "Use the tools of a logged-in browser tab from the agent",
+        "longDescription": "Runs a local relay that your web app's tab connects to. The agent can then search, read and call the tools the page registers, while approval for risky actions stays in the page.",
+        "developerName": "hon2be",
+        "category": "Developer Tools",
+        "capabilities": ["Interactive", "Write"],
+        "websiteURL": "https://github.com/hon2be/webmcp-gate",
+        "privacyPolicyURL": "https://github.com/hon2be/webmcp-gate/blob/main/docs/privacy.md",
+        "termsOfServiceURL": "https://github.com/hon2be/webmcp-gate/blob/main/LICENSE",
+        "composerIcon": "./assets/icon.svg",
+        "logo": "./assets/logo.svg",
+        "defaultPrompt": ["Show the WebMCP Gate connection status"],
+        "screenshots": []
+    }
+}

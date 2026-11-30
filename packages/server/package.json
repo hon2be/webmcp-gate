@@ -1,0 +1,43 @@
+{
+    "name": "@webmcp-gate/server",
+    "version": "0.1.0",
+    "description": "Local relay and CLI that expose a logged-in browser tab's tools to Claude Code, Codex and any MCP agent",
+    "license": "MIT",
+    "type": "module",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/hon2be/webmcp-gate.git",
+        "directory": "packages/server"
+    },
+    "engines": {
+        "node": ">=20"
+    },
+    "bin": {
+        "webmcp-gate": "dist/cli.mjs"
+    },
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.mjs"
+        }
+    },
+    "types": "./dist/index.d.ts",
+    "files": [
+        "dist",
+        "README.md",
+        "LICENSE"
+    ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "typecheck": "tsc --noEmit",
+        "build": "node build.mjs"
+    },
+    "dependencies": {
+        "@modelcontextprotocol/sdk": "^1.32.2",
+        "@webmcp-gate/protocol": "^0.1.0",
+        "ws": "^8.23.1",
+        "zod": "^3.25.0"
+    }
+}

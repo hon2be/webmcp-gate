@@ -1,0 +1,12 @@
+{
+    "name": "webmcp-gate",
+    "interface": { "displayName": "WebMCP Gate" },
+    "plugins": [
+        {
+            "name": "webmcp-gate",
+            "source": { "source": "local", "path": "./plugins/codex" },
+            "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+            "category": "Developer Tools"
+        }
+    ]
+}

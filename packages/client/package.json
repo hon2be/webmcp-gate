@@ -1,0 +1,41 @@
+{
+    "name": "@webmcp-gate/client",
+    "version": "0.1.0",
+    "description": "Browser module that connects a web page's tools to a webmcp-gate relay (no dependencies besides the protocol)",
+    "license": "MIT",
+    "type": "module",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/hon2be/webmcp-gate.git",
+        "directory": "packages/client"
+    },
+    "engines": {
+        "node": ">=20"
+    },
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.mjs"
+        },
+        "./browser": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/client.browser.mjs"
+        }
+    },
+    "types": "./dist/index.d.ts",
+    "files": [
+        "dist",
+        "README.md",
+        "LICENSE"
+    ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "typecheck": "tsc --noEmit",
+        "build": "node build.mjs"
+    },
+    "dependencies": {
+        "@webmcp-gate/protocol": "^0.1.0"
+    }
+}

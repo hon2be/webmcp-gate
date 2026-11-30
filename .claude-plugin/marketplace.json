@@ -1,0 +1,12 @@
+{
+    "name": "webmcp-gate",
+    "description": "WebMCP Gate: tools of a logged-in browser tab for your agent",
+    "owner": { "name": "hon2be" },
+    "plugins": [
+        {
+            "name": "webmcp-gate",
+            "source": "./plugins/claude",
+            "description": "Browser tab to agent relay"
+        }
+    ]
+}

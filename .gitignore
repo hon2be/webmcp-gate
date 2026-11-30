@@ -1,0 +1,5 @@
+node_modules/
+# npm package builds only. plugins/*/dist is committed on purpose (a plugin does not run npm install)
+packages/*/dist/
+*.log
+.DS_Store

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WebMCP Gate demo</title>
+    <style>
+        :root { color-scheme: light dark; --gap: 16px; }
+        body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: var(--gap); }
+        input { width: 100%; box-sizing: border-box; padding: 8px; font: inherit; }
+        button { padding: 8px 16px; font: inherit; margin-top: 8px; }
+        pre { padding: 12px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); overflow: auto; }
+    </style>
+</head>
+<body>
+    <h1>WebMCP Gate demo</h1>
+    <p>Ask your agent for the connection status, paste the connection string here, then ask it to use <code>demo.echo</code> and <code>demo.addNote</code>.</p>
+    <input id="connection" placeholder="wgate1.41357.XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off">
+    <button id="connect">Connect</button>
+    <p>State: <strong id="state">idle</strong></p>
+    <h2>Notes</h2>
+    <pre id="notes">(none)</pre>
+    <script type="module">
+        import { connectBridge } from "../../packages/client/dist/client.browser.mjs";
+
+        const notes = [];
+        const stateEl = document.getElementById("state");
+        const notesEl = document.getElementById("notes");
+        let controller = null;
+
+        document.getElementById("connect").addEventListener("click", async () => {
+            controller?.abort();
+            controller = new AbortController();
+            const host = connectBridge({
+                connection: document.getElementById("connection").value,
+                signal: controller.signal,
+                onState: (state) => (stateEl.textContent = state),
+            });
+
+            // read-only: the agent can use it through `read`
+            await host.registerTool({
+                name: "demo.echo",
+                description: "Returns the text it is given",
+                inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+                annotations: { readOnlyHint: true },
+                execute: async ({ text }) => ({ ok: true, result: String(text) }),
+            });
+
+            // changes the page: needs `call` and a person's approval
+            await host.registerTool({
+                name: "demo.addNote",
+                description: "Adds a note to the list on this page",
+                inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+                annotations: { consequentialHint: true },
+                execute: async ({ text }, { confirmLive }) => {
+                    // confirm() blocks the page, so ask the relay after the click whether anyone still waits
+                    if (!confirm(`The agent wants to add a note:\n\n${text}`)) return { ok: false, error: "The user did not approve." };
+                    if (!(await confirmLive())) return { ok: false, error: "The call expired while waiting for approval." };
+                    notes.push(String(text));
+                    notesEl.textContent = notes.join("\n");
+                    return { ok: true, result: { count: notes.length } };
+                },
+            });
+        });
+    </script>
+</body>
+</html>
