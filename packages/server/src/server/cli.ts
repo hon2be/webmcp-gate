@@ -8,6 +8,7 @@ import { stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { planAppConfig, writeAppConfig, type AppOptions } from "../config/appConfig.ts";
 import { findConfig, loadConfig } from "../config/load.ts";
 import { resolveAttachFile } from "../extras/attachFile.ts";
 import { hashFile, isTrusted, trust } from "../config/trust.ts";
@@ -22,8 +23,9 @@ Usage: webmcp-gate [command]
   init [--mjs]            Create webmcp-gate.config.ts (or .mjs) here and trust it
   trust [path]            Approve a config file so the relay loads it (people only)
   check                   Show the resolved config and whether a port is free
-  install claude|codex|all [--source <src>] [--dry-run]
-                          Add the marketplace and install the plugin
+  install claude|codex|all [--origin <url>]... [--attach <dir>] [--source <src>] [--dry-run]
+                          Add the marketplace and install or update the plugin. With --origin or --attach it
+                          also writes ~/webmcp-gate.config.mjs with those values and trusts it
   help                    This text
 `;
 
@@ -144,33 +146,77 @@ function runCommand(command: string, args: string[], dryRun: boolean): boolean {
     return result.status === 0;
 }
 
+const INSTALL_USAGE = "Usage: webmcp-gate install claude|codex|all [--origin <url>]... [--attach <dir>] [--source <src>] [--dry-run]";
+
+interface InstallArgs extends AppOptions {
+    target: "claude" | "codex" | "all";
+    source?: string;
+    dryRun: boolean;
+}
+
+/** @throws with what was wrong */
+function parseInstall(args: string[]): InstallArgs {
+    const parsed: { origins: string[]; targets: string[]; attachDir?: string; source?: string; dryRun: boolean } = { origins: [], targets: [], dryRun: false };
+    for (let i = 0; i < args.length; i += 1) {
+        const name = args[i]!;
+        if (name === "--dry-run") parsed.dryRun = true;
+        else if (name === "--origin" || name === "--attach" || name === "--source") {
+            const value = args[(i += 1)];
+            if (!value || value.startsWith("--")) throw new Error(`${name} needs a value.`);
+            if (name === "--origin") parsed.origins.push(...value.split(",").map((item) => item.trim()).filter(Boolean));
+            else if (name === "--attach") parsed.attachDir = value;
+            else parsed.source = value;
+        } else if (name.startsWith("--")) throw new Error(`Unknown option: ${name}`);
+        else parsed.targets.push(name);
+    }
+    const [target, extra] = parsed.targets;
+    if (extra !== undefined || (target !== "claude" && target !== "codex" && target !== "all")) throw new Error(INSTALL_USAGE);
+    return { ...parsed, target };
+}
+
+/** `optional` steps may fail (already added, or a local source that can't be refreshed) without stopping the install. */
+type Step = { command: string; args: string[]; optional?: boolean };
+
+const STEPS: Record<"claude" | "codex", (source: string) => Step[]> = {
+    claude: (source) => [
+        { command: "claude", args: ["plugin", "marketplace", "add", source], optional: true },
+        { command: "claude", args: ["plugin", "marketplace", "update", "webmcp-gate"], optional: true },
+        { command: "claude", args: ["plugin", "install", "webmcp-gate@webmcp-gate"] },
+        { command: "claude", args: ["plugin", "update", "webmcp-gate@webmcp-gate"], optional: true },
+    ],
+    codex: (source) => [
+        { command: "codex", args: ["plugin", "marketplace", "add", source], optional: true },
+        { command: "codex", args: ["plugin", "marketplace", "upgrade", "webmcp-gate"], optional: true },
+        { command: "codex", args: ["plugin", "add", "webmcp-gate@webmcp-gate"] },
+    ],
+};
+
 async function install(args: string[]): Promise<number> {
-    const target = args.find((arg) => !arg.startsWith("--") && args[args.indexOf(arg) - 1] !== "--source");
-    if (target !== "claude" && target !== "codex" && target !== "all") {
-        log("Usage: webmcp-gate install claude|codex|all [--source <src>] [--dry-run]");
+    let options: InstallArgs;
+    let config: Awaited<ReturnType<typeof planAppConfig>> | null = null;
+    try {
+        options = parseInstall(args);
+        // checked before anything is installed, so a typo changes nothing
+        if (options.origins.length || options.attachDir !== undefined) config = await planAppConfig(options);
+    } catch (error) {
+        log(error instanceof Error ? error.message : String(error));
         return 1;
     }
-    const sourceAt = args.indexOf("--source");
-    const source = sourceAt >= 0 ? args[sourceAt + 1] : defaultSource();
-    if (!source) {
-        log("--source needs a value.");
-        return 1;
-    }
-    const dryRun = args.includes("--dry-run");
-    const steps: Record<"claude" | "codex", [string, string[]][]> = {
-        claude: [["claude", ["plugin", "marketplace", "add", source]], ["claude", ["plugin", "install", "webmcp-gate@webmcp-gate"]]],
-        codex: [["codex", ["plugin", "marketplace", "add", source]], ["codex", ["plugin", "add", "webmcp-gate@webmcp-gate"]]],
-    };
+    const { target, dryRun } = options;
+    const source = options.source ?? defaultSource();
     let failed = false;
     const names: ("claude" | "codex")[] = target === "all" ? ["claude", "codex"] : [target];
     for (const name of names) {
-        for (const [command, commandArgs] of steps[name]) {
-            if (!runCommand(command, commandArgs, dryRun)) {
+        for (const step of STEPS[name](source)) {
+            if (!runCommand(step.command, step.args, dryRun) && !step.optional) {
                 failed = true;
                 break;
             }
         }
     }
+    if (config && !dryRun) await writeAppConfig(config);
+    if (config) out(`${dryRun ? "Would write" : "Wrote and trusted"} ${config.path}\n${config.source}`);
+    if (!failed && !dryRun) out("Done. Restart the agent (quit and open it again) to use it.");
     return failed ? 1 : 0;
 }
 

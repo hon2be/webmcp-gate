@@ -180,15 +180,16 @@ export function registerAttachFile(server: McpServer, link: TabLink, setup: Atta
                 name: z.string(),
                 paths: z.array(z.string()).min(1).max(MAX_FILES),
                 index: z.number().int().min(0).optional().describe("Which one, when the page has several file inputs"),
+                tab: z.string().optional().describe("Which connected tab (id from status). Required when several are connected"),
             },
             annotations: { readOnlyHint: false, destructiveHint: true },
         },
-        ({ name, paths, index }, extra) => respond(config.maxResultChars, async () => {
-            const tool = findTool(link, name);
+        ({ name, paths, index, tab }, extra) => respond(config.maxResultChars, async () => {
+            const tool = findTool(link, name, tab);
             const properties = tool.inputSchema?.properties as Record<string, unknown> | undefined;
             if (!properties?.files) throw new Error(`${tool.name} is not a file input.`);
             const files = await readUploads(paths, setup);
-            return link.call(tool.name, { files, ...(index === undefined ? {} : { index }) }, extra.signal);
+            return link.call(tool.name, { files, ...(index === undefined ? {} : { index }) }, extra.signal, tab);
         }),
     );
 }

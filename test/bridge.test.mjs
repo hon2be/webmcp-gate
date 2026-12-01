@@ -142,11 +142,30 @@ describe("webmcp-gate relay", () => {
         await second.client.close();
     });
 
-    it("a new tab kicks the previous one", async () => {
+    it("a second tab joins, and then each call has to say which tab", async () => {
         const next = openTab(connection);
-        await until(() => next.states.includes("connected"));
-        await until(() => tab.states.includes("replaced"));
-        tab = next;
+        await next.host.registerTool(tabTool("api.demo.list", async () => ({ ok: true, result: ["second"] }), true));
+        await until(async () => (await agent.use("status")).data.tabs.length === 2 && (await agent.use("status")).data.tabs[1].toolCount === 1);
+        assert.ok(!tab.states.includes("replaced") && !tab.states.includes("closed"));
+        const status = (await agent.use("status")).data;
+        assert.equal(status.tab, null);
+        const [first, second] = status.tabs.map((t) => t.id);
+        const vague = await agent.use("read", { name: "api.demo.list" });
+        assert.equal(vague.isError, true);
+        assert.match(String(vague.data), new RegExp(`Pass \\x60tab\\x60.*${first}.*${second}`));
+        assert.deepEqual((await agent.use("read", { name: "api.demo.list", tab: second })).data, { ok: true, result: ["second"] });
+        assert.deepEqual((await agent.use("read", { name: "api.demo.list", tab: first, input: { q: "one" } })).data, { ok: true, result: ["one"] });
+        const found = (await agent.use("search", { query: "demo list" })).data.tools.map((t) => t.tab);
+        assert.deepEqual(found.sort(), [first, second]);
+        assert.equal((await agent.use("describe", { name: "api.demo.list", tab: "tab-999" })).isError, true);
+        next.controller.abort();
+        await until(async () => (await agent.use("status")).data.tab?.id === first);
+        // an id is never reused, so an old one can't reach a newer window
+        const third = openTab(connection);
+        await until(async () => (await agent.use("status")).data.tabs.length === 2);
+        assert.ok(!(await agent.use("status")).data.tabs.some((t) => t.id === second));
+        third.controller.abort();
+        await until(async () => (await agent.use("status")).data.tabs.length === 1);
     });
 
     it("logging out (abort) removes the connection", async () => {

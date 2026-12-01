@@ -14,7 +14,7 @@ Unknown keys are an error, so a typo doesn't silently do nothing. A problem in t
 | `origins` | string[] (at least one) | `http://localhost:3000`, `http://localhost:5173` | Allowed page origins, `http(s)://host[:port]` and nothing else. A wildcard, `null`, a non-http(s) scheme, a path, query or credentials makes the whole config invalid (the relay then runs on the defaults). Replaces the defaults. Add production origins on purpose. A trailing `/` is dropped |
 | `instructions` | string | generic text | Shown to the agent. Say what your tool name prefixes mean |
 | `port` | integer 1024-65535 | `41357` | First port to try |
-| `portRange` | integer 1-100 | `10` | Ports to try. Each agent session needs its own relay |
+| `portRange` | integer 1-100 | `50` | Ports to try. Each agent session needs its own relay |
 | `callTimeoutMs` | positive integer | `120000` | Limit of one call, approval time included |
 | `maxResultChars` | positive integer | `100000` | Longer results are cut with a note |
 | `extras.attachFile` | `{ dir, allowedTypes?, maxMb? }` | off | Turns on `attach_file`, see below. Without `dir` the tool is **not registered** |
@@ -23,7 +23,7 @@ Unknown keys are an error, so a typo doesn't silently do nothing. A problem in t
 ## `tools(server, bridge, z)`
 
 - `server` is the SDK's `McpServer`. Use `server.registerTool(name, { description, inputSchema, annotations }, handler)` like in any MCP server. `inputSchema` is a zod shape (`{ field: z.string() }`).
-- `bridge.call(name, input?, signal?)` runs a tab tool (rejects with no tab, a missing tool or a timeout), `bridge.tools()` lists them (`null` with no tab), `bridge.status()` is what `status` returns.
+- `bridge.call(name, input?, signal?, tab?)` runs a tab tool (rejects with no tab, a missing tool or a timeout), `bridge.tools(tab?)` lists them (`null` with no tab). `tab` is an id from `status` and is required when several tabs are connected, `bridge.status()` is what `status` returns.
 - `z` is the zod bundled with the relay, so no import or install is needed. A config can't import its own zod: it is a package import, so the config would be refused (see the single-file rule above).
 - Handlers run in the relay (Node), not in the page. A throw becomes an error result.
 - The names `status`, `copy_connection`, `search`, `describe`, `read`, `call` and `attach_file` are reserved. Registering one throws, registration stops there (tools before it stay), the relay still starts, and `status.warnings` says why.
@@ -65,4 +65,4 @@ They win over the file.
 | `webmcp-gate init [--mjs]` | Writes a starter config here and trusts it. Refuses to overwrite |
 | `webmcp-gate trust [path]` | Approves a config file as it is now |
 | `webmcp-gate check` | Prints the resolved config, trust state, and whether a port is free. Exit 1 on a notice or no free port |
-| `webmcp-gate install claude\|codex\|all [--source <src>] [--dry-run]` | Adds the marketplace and installs the plugin |
+| `webmcp-gate install claude\|codex\|all [--origin <url>]... [--attach <dir>] [--source <src>] [--dry-run]` | Adds the marketplace and installs or updates the plugin. With `--origin` (repeatable, or comma separated) or `--attach` it also writes `~/webmcp-gate.config.mjs` with those values and trusts it. It refuses to touch a config in your home folder that it did not write |

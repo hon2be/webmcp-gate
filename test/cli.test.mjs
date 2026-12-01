@@ -47,14 +47,17 @@ describe("cli", () => {
         assert.match(result.stdout, /sha256 [0-9a-f]{64}/);
     });
 
-    it("install all --dry-run prints the four commands and runs none", async () => {
+    it("install all --dry-run prints the commands and runs none", async () => {
         const where = await folder();
         const result = cli(["install", "all", "--dry-run", "--source", "someone/webmcp-gate"], where);
         assert.equal(result.status, 0, result.stderr);
         assert.deepEqual(result.stdout.trim().split("\n"), [
             "$ claude plugin marketplace add someone/webmcp-gate",
+            "$ claude plugin marketplace update webmcp-gate",
             "$ claude plugin install webmcp-gate@webmcp-gate",
+            "$ claude plugin update webmcp-gate@webmcp-gate",
             "$ codex plugin marketplace add someone/webmcp-gate",
+            "$ codex plugin marketplace upgrade webmcp-gate",
             "$ codex plugin add webmcp-gate@webmcp-gate",
         ]);
     });
@@ -62,7 +65,7 @@ describe("cli", () => {
     it("install takes one target, and rejects an unknown one", async () => {
         const where = await folder();
         const claude = cli(["install", "claude", "--dry-run", "--source", "x/y"], where);
-        assert.equal(claude.stdout.trim().split("\n").length, 2);
+        assert.equal(claude.stdout.trim().split("\n").length, 4);
         assert.notEqual(cli(["install", "vim", "--dry-run"], where).status, 0);
         assert.notEqual(cli(["install"], where).status, 0);
     });

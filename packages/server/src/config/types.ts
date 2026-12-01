@@ -6,11 +6,23 @@ import type { z } from "zod";
 import type { AttachFileOptions } from "../extras/attachFile.ts";
 import type { TabTool } from "@webmcp-gate/protocol";
 
+/** One connected tab. */
+export interface TabStatus {
+    /** Pass it as `tab` to say which window a call is for. */
+    id: string;
+    title: string;
+    url: string;
+    toolCount: number;
+}
+
 /** Connection state, as `status` reports it. */
 export interface BridgeStatus {
     listening: boolean;
     connection: string | null;
-    tab: { title: string; url: string; toolCount: number } | null;
+    /** The only connected tab, `null` when none or several are. */
+    tab: TabStatus | null;
+    /** Every connected tab. */
+    tabs: TabStatus[];
     origins: string[];
     /** Config file in use, `null` for defaults. */
     config: string | null;
@@ -22,10 +34,10 @@ export interface BridgeStatus {
 
 /** What custom tools get to reach the tab with. */
 export interface BridgeApi {
-    /** Runs a tab tool. Rejects when no tab is connected, the tool is gone, or the call times out. */
-    call(name: string, input?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>;
-    /** The tab's tools, `null` when no tab is connected. */
-    tools(): TabTool[] | null;
+    /** Runs a tab tool. Rejects when no tab is connected, the tool is gone, or the call times out. `tab` is needed when several tabs are connected. */
+    call(name: string, input?: Record<string, unknown>, signal?: AbortSignal, tab?: string): Promise<unknown>;
+    /** A tab's tools, `null` when no tab is connected. `tab` is needed when several are. */
+    tools(tab?: string): TabTool[] | null;
     status(): BridgeStatus;
 }
 

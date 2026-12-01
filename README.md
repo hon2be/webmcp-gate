@@ -97,6 +97,16 @@ export default {
 
 A config is code, so it runs only after you approve it with `webmcp-gate trust`. Agents cannot approve it. All fields are in [docs/config.md](docs/config.md).
 
+## One command for an app
+
+When an app only needs allowed origins and an upload folder, one command installs the plugin, writes `~/webmcp-gate.config.mjs` with those values and trusts it:
+
+```
+npx -y @webmcp-gate/server@0.1.0-alpha.4 install codex --origin https://app.example.com --attach ~/app-uploads
+```
+
+Use `claude` or `all` instead of `codex`, and restart the agent afterwards.
+
 ## What the agent sees
 
 | Tool | Does |
@@ -114,7 +124,7 @@ A config is code, so it runs only after you approve it with `webmcp-gate trust`.
 - Listens on `127.0.0.1` only. Only the origins you list can connect.
 - A 20-character pairing code per session (about 100 bits). Wrong tries are rate-limited.
 - Approval stays in the page. The relay re-checks the call after you approve.
-- One tab at a time.
+- Several tabs and several agent sessions can be connected at once. Each connection needs the code a person pasted, and when a relay has several tabs every call has to name one (`tab`).
 - `attach_file` is off unless you set a folder, and it stays inside it.
 - A config runs only after `trust`, as a single file.
 

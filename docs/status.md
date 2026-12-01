@@ -29,6 +29,6 @@ Experimental (`0.1.0-alpha.2`). Everything below was checked on macOS.
 - The page must stay open. If no answer comes, whether the action ran is unknown, and the agent is told to check.
 - The proof uses WebCrypto, which browsers only offer on https pages and on `localhost`. A page served over plain `http` from another host cannot compute it with our client.
 - Chrome may ask for "local network access" when an https page connects to `127.0.0.1`.
-- Only one tab is controlled, and tabs on other origins are out of reach.
+- Up to 20 tabs per relay, and tabs on other origins are out of reach. Several tabs were tested with the built client in Node, not in real browser windows.
 
 More in [security.md](security.md).

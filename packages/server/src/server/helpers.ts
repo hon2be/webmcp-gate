@@ -7,14 +7,14 @@ import type { TabLink } from "./tabLink.ts";
 
 export const NOT_CONNECTED = "No tab is connected. Call status and give the user the connection string to paste into the page, or call copy_connection.";
 
-export function connectedTools(link: TabLink): TabTool[] {
-    const tools = link.tools();
+export function connectedTools(link: TabLink, tab?: string): TabTool[] {
+    const tools = link.tools(tab);
     if (!tools) throw new Error(NOT_CONNECTED);
     return tools;
 }
 
-export function findTool(link: TabLink, name: string): TabTool {
-    const tool = connectedTools(link).find((item) => item.name === name);
+export function findTool(link: TabLink, name: string, tab?: string): TabTool {
+    const tool = connectedTools(link, tab).find((item) => item.name === name);
     if (!tool) throw new Error(`The page has no tool named ${name} right now. Use search again.`);
     return tool;
 }

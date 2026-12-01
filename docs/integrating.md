@@ -25,7 +25,9 @@ await host.registerTool({
 
 ## State
 
-`onState` gets one of: `connecting`, `connected`, `blocked` (Chrome refused local network access), `unreachable` (nothing listening on that port), `bad-code`, `bad-protocol`, `replaced` (another tab took over), `closed`. The host **never reconnects**, show the user a connect box and call `connectBridge` again.
+`onState` gets one of: `connecting`, `connected`, `blocked` (Chrome refused local network access), `unreachable` (nothing listening on that port), `bad-code`, `bad-protocol`, `replaced` (another tab took over, only from relays before 0.1.0-alpha.4), `closed`. The host **never reconnects**, show the user a connect box and call `connectBridge` again.
+
+One page can hold several connections (one `connectBridge` per connection string, each with its own tools registered), and one relay accepts several pages. The agent picks a page by the `tab` id that `status` lists, so give pages a `document.title` or a tool that tells them apart.
 
 ## Tool conventions
 
