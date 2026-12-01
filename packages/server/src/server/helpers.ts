@@ -5,7 +5,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { TabTool } from "@webmcp-gate/protocol";
 import type { TabLink } from "./tabLink.ts";
 
-export const NOT_CONNECTED = "No tab is connected. Call status and tell the user the connection string to paste into the page.";
+export const NOT_CONNECTED = "No tab is connected. Call status and give the user the connection string to paste into the page, or call copy_connection.";
 
 export function connectedTools(link: TabLink): TabTool[] {
     const tools = link.tools();

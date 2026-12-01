@@ -42,7 +42,7 @@ describe("custom tools", () => {
 
     it("lists the custom tools next to the built-in ones", async () => {
         const names = (await agent.client.listTools()).tools.map((t) => t.name);
-        assert.deepEqual(names, ["status", "search", "describe", "read", "call", "shout", "boom"]);
+        assert.deepEqual(names, ["status", "copy_connection", "search", "describe", "read", "call", "shout", "boom"]);
     });
 
     it("runs a custom tool that calls a tab tool through bridge.call", async () => {

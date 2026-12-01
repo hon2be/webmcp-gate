@@ -4,7 +4,7 @@ Let Claude Code use the tools of a web app you are logged in to. A local relay c
 
 ## Use
 
-1. Ask the agent for the connection status. It returns a connection string like `wgate1.<port>.<code>`.
+1. Ask the agent for the connection status. It returns a connection string like `wgate1.<port>.<code>`. If the agent won't print it, ask it to copy the connection string to your clipboard (`copy_connection`).
 2. Paste it into your web app's connect box (the page uses `@webmcp-gate/client`).
 3. Ask the agent to search, read or call the tools the page registered. Risky actions are approved in the page.
 

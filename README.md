@@ -102,6 +102,7 @@ A config is code, so it runs only after you approve it with `webmcp-gate trust`.
 | Tool | Does |
 |---|---|
 | `status` | State and the connection string |
+| `copy_connection` | Puts the connection string on your clipboard, for agents that won't print it |
 | `search` | Finds page tools |
 | `describe` | One tool's input shape |
 | `read` | Runs a read-only page tool |

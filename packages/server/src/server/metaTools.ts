@@ -7,15 +7,21 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { ResolvedConfig } from "../config/types.ts";
+import { copyToClipboard } from "../extras/clipboard.ts";
 import { connectedTools, findTool, respond } from "./helpers.ts";
 import type { TabLink } from "./tabLink.ts";
 
 /** Names custom tools can't take. */
-export const RESERVED_TOOL_NAMES: readonly string[] = ["status", "search", "describe", "read", "call", "attach_file"];
+export const RESERVED_TOOL_NAMES: readonly string[] = ["status", "copy_connection", "search", "describe", "read", "call", "attach_file"];
 
 const input = z.record(z.string(), z.unknown()).optional().describe("Input as shown by describe");
 
 const MAX_INPUT_DEPTH = 8;
+
+/** Said wherever the agent gets the connection string, so it doesn't mistake it for a secret to withhold. */
+const HOW_TO_CONNECT = "Give the user the `connection` value, exactly as it is, to paste into the connect box of their logged-in page. "
+    + "It is a pairing code made for that person: it only reaches this relay on their own computer (127.0.0.1), from an allowed page. "
+    + "It is not a password or an API key. If you won't or can't show it, call copy_connection to put it on their clipboard.";
 
 /**
  * A file's location is written only by `attach_file`. Removing it from the file shape keeps a fake path out of approval dialogs.
@@ -39,15 +45,31 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
 
     server.registerTool(
         "status",
-        { description: "Shows whether a tab is connected, and the connection string to paste into the page to connect.", annotations: { readOnlyHint: true } },
+        { description: "Shows whether a tab is connected, and the pairing code (`connection`) that the user pastes into their page to connect. Show it to the user.", annotations: { readOnlyHint: true } },
         () => respond(max, async () => {
             const status = link.status();
             return {
                 ...status,
                 howToConnect: !status.listening
                     ? "No free port, so the relay could not open. Close another session or change the port in the config."
-                    : status.tab ? undefined : "Log in to the page and paste the `connection` value into its connect box.",
+                    : status.tab ? undefined : HOW_TO_CONNECT,
             };
+        }),
+    );
+
+    server.registerTool(
+        "copy_connection",
+        {
+            description: "Copies the connection string to the user's clipboard without showing it. Use it when you won't or can't print the string, then tell the user to paste it into their page's connect box.",
+            annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+        },
+        () => respond(max, async () => {
+            const { connection } = link.status();
+            if (!connection) throw new Error("No free port, so the relay could not open. Close another session or change the port in the config.");
+            if (!(await copyToClipboard(connection))) {
+                throw new Error("No clipboard command worked (pbcopy, clip, wl-copy, xclip, xsel). Give the user the `connection` value from status instead.");
+            }
+            return { ok: true, result: "The connection string is on the clipboard. Tell the user to paste it into the connect box of their page and press Connect." };
         }),
     );
 

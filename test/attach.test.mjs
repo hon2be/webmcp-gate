@@ -1,10 +1,10 @@
 // attach_file is a directory allowlist: off unless `dir` is set, and nothing outside it gets through
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { link, mkdir, realpath, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, realpath, stat, symlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { makeProject, openTab, startAgent, tabTool, trustProject, until } from "./_helpers.mjs";
+import { makeProject, openTab, startAgent, tabTool, tempDir, trustProject, until } from "./_helpers.mjs";
 
 const BASE = 42750 + Math.floor(Math.random() * 70);
 let next = 0;
@@ -185,7 +185,16 @@ describe("attach_file is off unless it is safe", () => {
     it("without dir: the tool is absent and the reason is shown", async () => {
         assert.match(await off("export default { extras: { attachFile: {} } };\n")(), /set extras\.attachFile\.dir/);
     });
-    it("a missing folder", async () => {
+    it("a missing folder below home is made, so installing needs no extra step", async () => {
+        const user = await tempDir("webmcp-gate-user-");
+        const project = await makeProject(`export default { extras: { attachFile: { dir: ${JSON.stringify(join(user, "app", "uploads"))} } } };\n`);
+        trustProject(project);
+        const agent = await startAgent({ project, port: port(), env: { HOME: user, USERPROFILE: user } });
+        assert.ok((await agent.client.listTools()).tools.some((t) => t.name === "attach_file"));
+        assert.ok((await stat(join(user, "app", "uploads"))).isDirectory());
+        await agent.client.close();
+    });
+    it("a missing folder outside home is not made", async () => {
         assert.match(await off('export default { extras: { attachFile: { dir: "./nope" } } };\n')(), /does not exist/);
     });
     it("a path that is a file, not a folder", async () => {

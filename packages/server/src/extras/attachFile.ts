@@ -7,7 +7,7 @@
  * patterns and can miss, so the last check is the page's own approval dialog, which should show the full path (`source`).
  */
 import { constants } from "node:fs";
-import { open, realpath, stat } from "node:fs/promises";
+import { mkdir, open, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, extname, relative, resolve, sep } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -82,18 +82,24 @@ const SECRET_CONTENT = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.|-----BEGIN [A-
  *
  * @param options - the config's `extras.attachFile`
  * @param source - the config file, `dir` is resolved against its folder
+ * @param create - make a missing `dir` when it would sit below the home folder, so installing needs no extra step
  */
-export async function resolveAttachFile(options: AttachFileOptions, source: string | null): Promise<AttachResolution> {
+export async function resolveAttachFile(options: AttachFileOptions, source: string | null, create = false): Promise<AttachResolution> {
     const off = (reason: string): AttachResolution => ({ ok: false, warning: `attachFile is off: ${reason}` });
     if (!options.dir) return off("set extras.attachFile.dir to the one folder the agent may attach files from.");
 
     const wanted = resolve(source ? dirname(source) : process.cwd(), options.dir);
+    const home = await realpath(homedir()).catch(() => homedir());
+    // only a folder below home is made, and only because the approved config names it
+    if (create && wanted !== home && wanted !== homedir() && (isInside(homedir(), wanted) || isInside(home, wanted))) {
+        // a failure shows up as "does not exist" or "not a folder" below
+        await mkdir(wanted, { recursive: true, mode: 0o700 }).catch(() => {});
+    }
     const dir = await realpath(wanted).catch(() => null);
     if (!dir) return off(`the folder ${wanted} does not exist.`);
     if (!(await stat(dir)).isDirectory()) return off(`${wanted} is not a folder.`);
 
     // home itself, or anything that contains it (/Users, /), is too broad to be an allowlist
-    const home = await realpath(homedir()).catch(() => homedir());
     if (dir === home || isInside(dir, home)) return off(`${dir} is your home folder or contains it, which is too broad. Use a dedicated folder.`);
 
     const extensions = (options.allowedTypes ?? Object.keys(TYPES)).map((item) => item.toLowerCase());

@@ -143,7 +143,7 @@ describe("config loading isolation (a real relay)", () => {
         const { status, tools } = await statusOf(project);
         assert.match(status.notice, /must be a single file \(it imports "\.\/helper\.mjs"\)\. Put the code in the config or in a tools\(\) handler\. z is passed to tools\(\) as its third argument\./);
         assert.equal(status.config, null);
-        assert.deepEqual(tools.sort(), ["call", "describe", "read", "search", "status"]);
+        assert.deepEqual(tools.sort(), ["call", "copy_connection", "describe", "read", "search", "status"]);
         await assert.rejects(access(marker), "the helper ran");
     });
 

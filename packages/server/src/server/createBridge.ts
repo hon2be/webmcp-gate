@@ -41,7 +41,7 @@ export async function createBridge(config: ResolvedConfig): Promise<Bridge> {
     const agent = await agentAuth.verifier.verify({ scheme: "process", value: "", context: {} });
     if (!agent.ok) throw new Error(`The agent was refused: ${agent.failure.reason}`);
     // settled before the server exists, so a "tool is off" reason can go into the instructions the agent reads
-    const attach = config.extras.attachFile ? await resolveAttachFile(config.extras.attachFile, config.source) : null;
+    const attach = config.extras.attachFile ? await resolveAttachFile(config.extras.attachFile, config.source, true) : null;
     const attachWarning = attach && !attach.ok ? attach.warning : null;
     const notice = [config.notice, attachWarning].filter(Boolean).join(" ") || null;
     const link = new TabLink({ ...config, notice });

@@ -26,16 +26,16 @@ describe("webmcp-gate relay", () => {
         await agent.client.close();
     });
 
-    it("exposes six MCP tools, none of them trust, and names stay within Claude Code's 64 chars", async () => {
+    it("exposes seven MCP tools, none of them trust, and names stay within Claude Code's 64 chars", async () => {
         const { tools } = await agent.client.listTools();
-        assert.deepEqual(tools.map((t) => t.name), ["status", "search", "describe", "read", "call", "attach_file"]);
+        assert.deepEqual(tools.map((t) => t.name), ["status", "copy_connection", "search", "describe", "read", "call", "attach_file"]);
         for (const t of tools) assert.ok(`mcp__plugin_webmcp-gate_webmcp-gate__${t.name}`.length <= 64);
     });
 
-    it("has only the five built-in tools when no extra is on", async () => {
+    it("has only the six built-in tools when no extra is on", async () => {
         const plain = await startAgent({ port: PORT + 70, timeout: TIMEOUT });
         const { tools } = await plain.client.listTools();
-        assert.deepEqual(tools.map((t) => t.name), ["status", "search", "describe", "read", "call"]);
+        assert.deepEqual(tools.map((t) => t.name), ["status", "copy_connection", "search", "describe", "read", "call"]);
         await plain.client.close();
     });
 

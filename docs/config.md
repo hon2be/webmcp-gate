@@ -26,7 +26,7 @@ Unknown keys are an error, so a typo doesn't silently do nothing. A problem in t
 - `bridge.call(name, input?, signal?)` runs a tab tool (rejects with no tab, a missing tool or a timeout), `bridge.tools()` lists them (`null` with no tab), `bridge.status()` is what `status` returns.
 - `z` is the zod bundled with the relay, so no import or install is needed. A config can't import its own zod: it is a package import, so the config would be refused (see the single-file rule above).
 - Handlers run in the relay (Node), not in the page. A throw becomes an error result.
-- The names `status`, `search`, `describe`, `read`, `call` and `attach_file` are reserved. Registering one throws, registration stops there (tools before it stay), the relay still starts, and `status.warnings` says why.
+- The names `status`, `copy_connection`, `search`, `describe`, `read`, `call` and `attach_file` are reserved. Registering one throws, registration stops there (tools before it stay), the relay still starts, and `status.warnings` says why.
 
 ## `extras.attachFile`
 
@@ -38,7 +38,8 @@ Unknown keys are an error, so a typo doesn't silently do nothing. A problem in t
 | `allowedTypes` | Extensions such as `[".png", ".pdf"]`. Default: every known type. An unknown extension turns the tool off |
 | `maxMb` | Total size per call, default 50 |
 
-- The tool is registered only when `dir` is set and usable. Otherwise it is **off** and a warning is added to `status.warnings`, to `status.notice` and to the instructions the agent reads (for example `attachFile is off: set extras.attachFile.dir ...`). The same happens when the folder is missing or is not a folder, or is the filesystem root, your home folder, or any folder that contains your home folder (too broad to be an allowlist).
+- A missing `dir` **below your home folder** is made when the relay starts (mode `0700`), so no one has to create it by hand. A missing folder anywhere else is not made.
+- The tool is registered only when `dir` is set and usable. Otherwise it is **off** and a warning is added to `status.warnings`, to `status.notice` and to the instructions the agent reads (for example `attachFile is off: set extras.attachFile.dir ...`). The same happens when the folder is still missing (outside your home folder, or it could not be made), is not a folder, or is the filesystem root, your home folder, or any folder that contains your home folder (too broad to be an allowlist).
 - **Point `dir` at a dedicated folder** (for example `./uploads`), never your home folder, a browser's download folder, or a project root. Whatever is in `dir` can be sent to the page.
 - `paths` are relative to `dir`, or absolute but still inside it. Each path is resolved with symlinks followed and must end up inside the real `dir`, compared by path segments (so `/a/uploads-evil` is not inside `/a/uploads`). `../`, absolute paths elsewhere, and links that point out are refused.
 - Also refused, as a second layer: hidden files and folders below `dir` (the location of `dir` itself may be hidden), types outside `allowedTypes`, secret-looking names, text files whose content looks like a token or key, non-regular files, more than 20 files, and more than `maxMb`.
