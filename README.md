@@ -132,7 +132,7 @@ Details and limits: [docs/security.md](docs/security.md).
 
 ## More
 
-[What was checked](docs/status.md) · [Related projects](docs/related-work.md) · [Roadmap](docs/roadmap.md) · [Architecture](docs/architecture.md) · [Plugins](docs/plugins.md) · [Privacy](docs/privacy.md)
+[FAQ](docs/faq.md) · [What was checked](docs/status.md) · [Related projects](docs/related-work.md) · [Roadmap](docs/roadmap.md) · [Architecture](docs/architecture.md) · [Plugins](docs/plugins.md) · [Privacy](docs/privacy.md)
 
 ## Develop
 

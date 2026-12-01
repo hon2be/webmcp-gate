@@ -132,7 +132,7 @@ npx -y @webmcp-gate/server@0.1.0-alpha.4 install codex --origin https://app.exam
 
 ## 더 보기
 
-[확인한 것](docs/status.md) · [비슷한 프로젝트](docs/related-work.md) · [로드맵](docs/roadmap.md) · [구조](docs/architecture.md) · [플러그인](docs/plugins.md) · [개인정보](docs/privacy.md) (모두 영문)
+[자주 묻는 질문](docs/faq.md)(영문) · [확인한 것](docs/status.md) · [비슷한 프로젝트](docs/related-work.md) · [로드맵](docs/roadmap.md) · [구조](docs/architecture.md) · [플러그인](docs/plugins.md) · [개인정보](docs/privacy.md) (모두 영문)
 
 ## 개발
 

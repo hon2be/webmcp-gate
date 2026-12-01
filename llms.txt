@@ -1,0 +1,22 @@
+# webmcp-gate
+
+> A local relay that lets a user's own agent (Claude Code, Codex or any MCP client) use the tools of a web app tab they are logged in to. The web app registers its tools with a small client, and a person approves risky actions in the page. No browser extension. Experimental alpha, checked on macOS only.
+
+webmcp-gate has three npm packages: `@webmcp-gate/server` (the relay and CLI), `@webmcp-gate/client` (runs in the web app) and `@webmcp-gate/protocol` (shared types). It is also packaged as a Claude Code plugin and a Codex plugin. The relay listens on 127.0.0.1 only, the page and the relay prove a per-session pairing code to each other without sending it, and origins are allowed one by one.
+
+## Docs
+
+- [README](https://github.com/hon2be/webmcp-gate#readme): what it is, how to try it, how to install the plugins
+- [FAQ](https://github.com/hon2be/webmcp-gate/blob/main/docs/faq.md): short answers, including how it differs from other WebMCP bridges
+- [Integrating a web app](https://github.com/hon2be/webmcp-gate/blob/main/docs/integrating.md): add the client to a page and register tools
+- [Security](https://github.com/hon2be/webmcp-gate/blob/main/docs/security.md): threat model, defences and known limits
+- [What was checked](https://github.com/hon2be/webmcp-gate/blob/main/docs/status.md): what was tested, what was not
+- [Protocol](https://github.com/hon2be/webmcp-gate/blob/main/docs/protocol.md): the WebSocket handshake and a test vector for writing your own client
+
+## Optional
+
+- [Related projects](https://github.com/hon2be/webmcp-gate/blob/main/docs/related-work.md)
+- [Configuration](https://github.com/hon2be/webmcp-gate/blob/main/docs/config.md)
+- [Privacy](https://github.com/hon2be/webmcp-gate/blob/main/docs/privacy.md)
+- [Roadmap](https://github.com/hon2be/webmcp-gate/blob/main/docs/roadmap.md)
+- [Examples](https://github.com/hon2be/webmcp-gate/tree/main/examples)
