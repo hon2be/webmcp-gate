@@ -6,7 +6,7 @@
         {
             "name": "webmcp-gate",
             "source": "./plugins/claude",
-            "description": "Let Claude Code use the tools of a web app you are logged in to. A local relay connects your tab to the agent, and a person approves risky actions in the page. No browser extension. Experimental alpha."
+            "description": "Let Claude Code use the tools of a web app you are logged in to. A local relay connects your tab to the agent, and a person approves risky actions in the page. No browser extension."
         }
     ]
 }

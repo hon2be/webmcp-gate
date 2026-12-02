@@ -15,7 +15,7 @@
                                                             도구 실행 · 승인은 탭에서
 ```
 
-> **시범 단계** (`0.1.0-alpha.2`). macOS의 headless Chrome, 실제 Codex 세션, 실제 Claude Code 세션(읽기 전용 호출)에서 시험했습니다. 운영 앱과 다른 브라우저는 아직입니다. [확인한 것](docs/status.md) (영문)
+> **버전 `0.1.0`**. macOS의 headless Chrome, 실제 Codex 세션, 실제 Claude Code 세션(읽기 전용 호출)에서 시험했습니다. 운영 앱과 다른 브라우저는 아직입니다. [확인한 것](docs/status.md) (영문)
 
 ## 특징
 
@@ -77,7 +77,7 @@ await host.registerTool({
 
 자세한 설명은 [docs/integrating.md](docs/integrating.md)(영문)에 있습니다. 통신 규약이 공개돼 있어서([docs/protocol.md](docs/protocol.md)) 직접 클라이언트를 만들어도 됩니다.
 
-패키지: `@webmcp-gate/client`(페이지), `@webmcp-gate/server`(중계와 CLI), `@webmcp-gate/protocol`(공통 타입). 모두 `0.1.0-alpha.2`입니다. 알파라서 API가 바뀔 수 있습니다.
+패키지: `@webmcp-gate/client`(페이지), `@webmcp-gate/server`(중계와 CLI), `@webmcp-gate/protocol`(공통 타입). 모두 `0.1.0`입니다. 1.0 미만이라 마이너 버전 사이에 API가 바뀔 수 있습니다. MCP 설정에는 정확한 버전(`@webmcp-gate/server@0.1.0`)을 고정하세요. 버전 없이 `npx -y`를 쓰면 최신 버전을 받습니다.
 
 ## 설정
 
@@ -102,7 +102,7 @@ export default {
 허용할 주소와 첨부 폴더만 정하면 되는 앱은, 명령 하나가 플러그인을 설치하고 그 값으로 `~/webmcp-gate.config.mjs`를 써서 승인까지 합니다.
 
 ```
-npx -y @webmcp-gate/server@0.1.0-alpha.4 install codex --origin https://app.example.com --attach ~/app-uploads
+npx -y @webmcp-gate/server@0.1.0 install codex --origin https://app.example.com --attach ~/app-uploads
 ```
 
 `codex` 대신 `claude`나 `all`을 쓸 수 있습니다. 끝나면 에이전트를 다시 켜세요.

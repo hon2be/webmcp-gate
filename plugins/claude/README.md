@@ -1,6 +1,6 @@
 # WebMCP Gate (Claude Code plugin)
 
-Let Claude Code use the tools of a web app you are logged in to. A local relay connects your tab to the agent, and a person approves risky actions in the page. No browser extension. Experimental alpha. This folder is the plugin; the project lives at https://github.com/hon2be/webmcp-gate.
+Let Claude Code use the tools of a web app you are logged in to. A local relay connects your tab to the agent, and a person approves risky actions in the page. No browser extension. This folder is the plugin; the project lives at https://github.com/hon2be/webmcp-gate.
 
 ## Use
 
@@ -15,4 +15,4 @@ Let Claude Code use the tools of a web app you are logged in to. A local relay c
 - A config file runs as code, so it is loaded only after you approve it with `webmcp-gate trust`.
 - Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
-This plugin is experimental. What has and has not been checked: [docs/status.md](https://github.com/hon2be/webmcp-gate/blob/main/docs/status.md).
+This plugin is version 0.1.0. What has and has not been checked: [docs/status.md](https://github.com/hon2be/webmcp-gate/blob/main/docs/status.md).

@@ -26323,7 +26323,7 @@ var TabLink = class {
 };
 
 // src/server/createBridge.ts
-var VERSION = true ? "0.1.0-alpha.4" : "0.0.0";
+var VERSION = true ? "0.1.0" : "0.0.0";
 function guardNames(server) {
   return new Proxy(server, {
     get(target, key) {

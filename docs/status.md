@@ -1,6 +1,6 @@
 # What was checked
 
-Experimental (`0.1.0-alpha.2`). Everything below was checked on macOS.
+Version `0.1.0`. Everything below was checked on macOS, most of it on the `0.1.0-alpha.2` pre-release.
 
 ## Checked
 
@@ -10,7 +10,7 @@ Experimental (`0.1.0-alpha.2`). Everything below was checked on macOS.
 - A live Codex session (Codex CLI 0.172.0, the default model of a ChatGPT login, `codex exec --ephemeral`, read-only sandbox) used the published server. It called `status`, ran `sleep` until a headless Chrome page connected, then `search` and `read` returned the page tool's answer. The server came from a one-run `-c mcp_servers` setting, not from the plugin loader. The real Codex config was unchanged.
 - A live Claude Code session (2.1.287, `claude -p --plugin-dir plugins/claude`) loaded the plugin, started its server from `.mcp.json` and made the same calls. Claude's settings, installed plugins and marketplaces were unchanged.
 - A clean `npm i` of the published `0.1.0-alpha.2` packages. `init`, `check` and an MCP handshake with the installed bin work (the five tools are listed), and so does `npx -y @webmcp-gate/server --help`.
-- plugin-scanner 3.61.0 (HOL): 91/100 for the plugin, 94/100 overall. The deductions are the prerelease version, which the scanner reports as not semver, and an empty `screenshots` list.
+- plugin-scanner 3.61.0 (HOL): 91/100 for the plugin, 94/100 overall. That run was on the pre-release. The deductions were the prerelease version, which the scanner reported as not semver, and an empty `screenshots` list. It has not been re-run on `0.1.0`.
 
 ## Not checked
 

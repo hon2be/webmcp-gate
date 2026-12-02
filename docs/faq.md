@@ -1,10 +1,10 @@
 # FAQ
 
-Short answers about webmcp-gate. It is an experimental alpha. What was and was not checked is in [status.md](status.md).
+Short answers about webmcp-gate. It is version 0.1.0. What was and was not checked is in [status.md](status.md).
 
 ## What is webmcp-gate?
 
-A local relay that lets a user's own agent (Claude Code, Codex or any MCP client) use the tools of a web app tab they are logged in to. The web app registers its tools with a small client, the relay connects the page to the agent over MCP, and a person approves risky actions in the page. It is an experimental alpha.
+A local relay that lets a user's own agent (Claude Code, Codex or any MCP client) use the tools of a web app tab they are logged in to. The web app registers its tools with a small client, the relay connects the page to the agent over MCP, and a person approves risky actions in the page. It is version 0.1.0.
 
 ## How do I let my agent use a web app I am logged in to?
 
@@ -40,7 +40,7 @@ The maintainer collects nothing and the relay makes no outbound network requests
 
 ## Is it ready for production?
 
-No. It is an experimental alpha.
+Not yet checked on a production app. It is version 0.1.0, so the API may still change.
 
 ## How do I install it?
 

@@ -7,7 +7,7 @@ A person approves risky actions in the page, not the agent. No browser extension
 
 ![webmcp-gate demo: an agent reads a page's notes, asks to delete one, a person approves it in the page, and a second delete the person refuses](https://raw.githubusercontent.com/hon2be/webmcp-gate/main/docs/assets/demo.gif)
 
-> **Experimental** (`0.1.0-alpha.2`). [What was checked](https://github.com/hon2be/webmcp-gate/blob/main/docs/status.md)
+> **Version `0.1.0`**. [What was checked](https://github.com/hon2be/webmcp-gate/blob/main/docs/status.md)
 
 ## Use
 

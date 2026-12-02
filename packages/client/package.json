@@ -1,6 +1,6 @@
 {
     "name": "@webmcp-gate/client",
-    "version": "0.1.0-alpha.2",
+    "version": "0.1.0",
     "description": "Browser module that registers a web page's tools with a local webmcp-gate relay so an MCP agent can use them. WebMCP-shaped registerTool, no dependencies besides the protocol",
     "keywords": [
         "webmcp",
@@ -50,6 +50,6 @@
         "build": "node build.mjs"
     },
     "dependencies": {
-        "@webmcp-gate/protocol": "^0.1.0-alpha.2"
+        "@webmcp-gate/protocol": "^0.1.0"
     }
 }
