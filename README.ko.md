@@ -119,6 +119,20 @@ npx -y @webmcp-gate/server@0.1.0 install codex --origin https://app.example.com 
 | `call` | 그 밖의 페이지 도구 실행 |
 | `attach_file` | 선택 기능. 허용한 폴더 하나의 파일을 첨부 |
 
+## 여러 창과 여러 탭
+
+```
+에이전트 창 A ──stdio──▶ 릴레이 A :41357 ─┬─ 탭 3f2a… "editor"   (탭마다 소켓 1개)
+                                           └─ 탭 9c1d… "preview"  (탭마다 소켓 1개)
+에이전트 창 B ──stdio──▶ 릴레이 B :41358 ──── 탭 77b0…           (탭마다 소켓 1개)
+```
+
+- 에이전트 세션마다 릴레이 프로세스 1개, 탭마다 소켓 1개입니다. 탭이 늘면 소켓이 늘 뿐 프로세스는 늘지 않습니다(릴레이당 최대 20개).
+- 탭 id 는 릴레이가 만드는 UUID 입니다. 페이지는 `label` 과 `kind` 로 스스로 이름을 붙일 수 있고, `origin` 은 릴레이가 직접 기록합니다.
+- `call` 은 앞선 호출을 기다립니다(`ordering` 으로 탭·origin·릴레이 단위 선택). `read` 는 기다리지 않습니다.
+
+릴레이 내부와 메시지 흐름: [docs/architecture.md](docs/architecture.md#inside-the-relay)
+
 ## 안전 장치
 
 - `127.0.0.1`에서만 대기하고, 지정한 주소의 페이지만 접속할 수 있습니다.

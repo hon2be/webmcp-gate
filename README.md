@@ -119,12 +119,26 @@ Use `claude` or `all` instead of `codex`, and restart the agent afterwards.
 | `call` | Runs any other page tool |
 | `attach_file` | Optional. Attaches a file from the one folder you allow |
 
+## Several windows and tabs
+
+```
+agent window A ──stdio──▶ relay A :41357 ─┬─ tab 3f2a… "editor"   (its own socket)
+                                           └─ tab 9c1d… "preview"  (its own socket)
+agent window B ──stdio──▶ relay B :41358 ──── tab 77b0…           (its own socket)
+```
+
+- One relay process per agent session, one socket per tab. A new tab adds a socket, not a process (20 tabs per relay at most).
+- A tab id is a UUID made by the relay. A page can name itself with `label` and `kind`. The relay records the `origin` itself.
+- `call` waits for earlier calls (per tab, origin or relay, set by `ordering`). `read` never waits.
+
+Inside the relay and the message flow: [docs/architecture.md](docs/architecture.md#inside-the-relay).
+
 ## Safety
 
 - Listens on `127.0.0.1` only. Only the origins you list can connect.
 - A 20-character pairing code per session (about 100 bits). Wrong tries are rate-limited.
 - Approval stays in the page. The relay re-checks the call after you approve.
-- Several tabs and several agent sessions can be connected at once. Each connection needs the code a person pasted, and when a relay has several tabs every call has to name one (`tab`).
+- Several tabs and several agent sessions can be connected at once. Each connection needs the code a person pasted, and when a relay has several tabs every call has to name one (`tab`, an id or a label).
 - `attach_file` is off unless you set a folder, and it stays inside it.
 - A config runs only after `trust`, as a single file.
 
