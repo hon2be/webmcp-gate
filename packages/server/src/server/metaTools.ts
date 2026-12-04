@@ -8,7 +8,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { ResolvedConfig } from "../config/types.ts";
 import { copyToClipboard } from "../extras/clipboard.ts";
-import { connectedTools, findTool, respond } from "./helpers.ts";
+import { connectedTools, findTool, pinTab, respond } from "./helpers.ts";
 import type { TabLink } from "./tabLink.ts";
 
 /** Names custom tools can't take. */
@@ -44,9 +44,8 @@ function forward(link: TabLink, name: string, toolInput: Record<string, unknown>
 /** Tools to search: the named tab's, or every tab's. Each is marked with its tab when several are connected. */
 function searchable(link: TabLink, tabId?: string) {
     const { tabs } = link.status();
-    if (tabId !== undefined || tabs.length < 2) return connectedTools(link, tabId).map((tool) => ({ tool, tab: undefined as string | undefined }));
-    // the label is shorter than an id and works as `tab` just the same
-    return tabs.flatMap(({ id, label }) => connectedTools(link, id).map((tool) => ({ tool, tab: (label ?? id) as string | undefined })));
+    if (tabId !== undefined || tabs.length < 2) return connectedTools(link, tabId).map((tool) => ({ tool, tab: undefined as string | undefined, label: null as string | null }));
+    return tabs.flatMap(({ id, label }) => connectedTools(link, id).map((tool) => ({ tool, tab: id as string | undefined, label })));
 }
 
 export function registerMetaTools(server: McpServer, link: TabLink, config: Pick<ResolvedConfig, "maxResultChars">): void {
@@ -107,8 +106,10 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
             return {
                 total: matched.length,
                 offset,
-                tools: matched.slice(offset, offset + limit).map(({ tool, tab: tabId }) => ({
+                tools: matched.slice(offset, offset + limit).map(({ tool, tab: tabId, label }) => ({
+                    // the id is what a result names a tab by. The label is shown to read it, and it can move to another page
                     tab: tabId,
+                    label: label ?? undefined,
                     name: tool.name,
                     description: tool.description,
                     readOnly: tool.annotations?.readOnlyHint === true,
@@ -120,7 +121,7 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
     server.registerTool(
         "describe",
         { description: "Shows one tab tool's description and input shape.", inputSchema: { name: z.string(), tab }, annotations: { readOnlyHint: true } },
-        ({ name, tab: tabId }) => respond(max, async () => findTool(link, name, tabId)),
+        ({ name, tab }) => respond(max, async () => findTool(link, name, pinTab(link, tab))),
     );
 
     server.registerTool(
@@ -130,7 +131,8 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
             inputSchema: { name: z.string(), input, tab },
             annotations: { readOnlyHint: true },
         },
-        ({ name, input: toolInput, tab: tabId }, extra) => respond(max, async () => {
+        ({ name, input: toolInput, tab }, extra) => respond(max, async () => {
+            const tabId = pinTab(link, tab);
             const tool = findTool(link, name, tabId);
             if (tool.annotations?.readOnlyHint !== true) throw new Error(`${tool.name} is not read-only. Use call.`);
             return forward(link, tool.name, toolInput, extra.signal, tabId);
@@ -144,6 +146,9 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
             inputSchema: { name: z.string(), input, tab },
             annotations: { readOnlyHint: false, destructiveHint: true },
         },
-        ({ name, input: toolInput, tab: tabId }, extra) => respond(max, async () => forward(link, findTool(link, name, tabId).name, toolInput, extra.signal, tabId)),
+        ({ name, input: toolInput, tab }, extra) => respond(max, async () => {
+            const tabId = pinTab(link, tab);
+            return forward(link, findTool(link, name, tabId).name, toolInput, extra.signal, tabId);
+        }),
     );
 }

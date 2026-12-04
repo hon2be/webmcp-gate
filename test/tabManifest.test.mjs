@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ORIGIN, makeProject, openTab, startAgent, tabTool, trustProject, until } from "./_helpers.mjs";
 import { joinRelay } from "./independent-client.mjs";
+import { TabLink } from "../packages/server/src/server/tabLink.ts";
 
 const PORT = 43500 + Math.floor(Math.random() * 40) * 5;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -64,8 +65,10 @@ describe("tab manifest", () => {
         assert.equal((await agent.use("read", { name: "demo.who", tab: "preview" })).data.result, "preview");
         const [editor] = (await tabsOf(agent)).filter((tab) => tab.label === "editor");
         assert.equal((await agent.use("read", { name: "demo.who", tab: editor.id })).data.result, "editor");
-        const found = (await agent.use("search", { query: "who" })).data.tools.map((tool) => tool.tab).sort();
-        assert.deepEqual(found, ["editor", "preview"]);
+        const found = (await agent.use("search", { query: "who" })).data.tools;
+        // a result names a tab by its id, and shows the label next to it
+        assert.deepEqual(found.map((tool) => tool.label).sort(), ["editor", "preview"]);
+        assert.ok(found.every((tool) => UUID.test(tool.tab)));
         // without `tab` it has to say which ones there are
         const missing = await agent.use("read", { name: "demo.who" });
         assert.equal(missing.isError, true);
@@ -137,5 +140,28 @@ describe("tab manifest", () => {
         await assert.rejects(joinRelay({ connection, origin: ORIGIN, tools: [], manifest: { label: "a".repeat(36) } }), /\(4005\)/);
         assert.equal((await tabsOf(agent)).length, 0);
         await agent.client.close();
+    });
+
+    it("an id settled from a label keeps meaning the same page, even after another page takes the label", async () => {
+        const link = new TabLink({ origins: [ORIGIN], port: PORT + 35, portRange: 5, kinds: undefined, callTimeoutMs: 2_000, source: null, notice: null });
+        assert.equal(await link.start(), true);
+        const { connection } = link.status();
+        try {
+            const first = openTab(connection, ORIGIN, { label: "editor" });
+            await first.host.registerTool(tabTool("demo.who", async () => ({ ok: true, result: "first" }), true));
+            await until(() => link.status().tabs.some((tab) => tab.toolCount === 1));
+            const pinned = link.resolve("editor");
+            first.controller.abort();
+            await until(() => link.stats().tabs === 0);
+            const taker = openTab(connection, ORIGIN, { label: "editor" });
+            await taker.host.registerTool(tabTool("demo.who", async () => ({ ok: true, result: "taker" }), true));
+            await until(() => link.status().tabs.some((tab) => tab.toolCount === 1));
+            // the label now means the taker, the id still means only the page that is gone
+            assert.deepEqual(await link.call("demo.who", {}, undefined, "editor"), { ok: true, result: "taker" });
+            await assert.rejects(link.call("demo.who", {}, undefined, pinned), /No tab/);
+            taker.controller.abort();
+        } finally {
+            link.close();
+        }
     });
 });

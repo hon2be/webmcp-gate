@@ -257,6 +257,16 @@ export class TabLink {
         return tab;
     }
 
+    /**
+     * The id of the tab that `ref` means right now. A label moves to another page when its owner leaves, so a tool that
+     * looks at a tab and then calls it settles the tab once with this and uses the id from then on.
+     *
+     * @throws like `call` when no tab is connected or the tab can't be told
+     */
+    resolve(ref?: string): string {
+        return this.select(ref).id;
+    }
+
     /** What the relay is holding, for tests that check nothing is left behind after tabs leave. */
     stats(): { tabs: number; pending: number } {
         return { tabs: this.connected.size, pending: this.pending.size };

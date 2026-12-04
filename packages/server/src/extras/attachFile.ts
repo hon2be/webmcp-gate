@@ -13,7 +13,7 @@ import { basename, dirname, extname, relative, resolve, sep } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { ResolvedConfig } from "../config/types.ts";
-import { findTool, respond } from "../server/helpers.ts";
+import { findTool, pinTab, respond } from "../server/helpers.ts";
 import type { TabLink } from "../server/tabLink.ts";
 import { assertStillTheFile, isInside } from "./fileGuard.ts";
 
@@ -184,7 +184,9 @@ export function registerAttachFile(server: McpServer, link: TabLink, setup: Atta
             },
             annotations: { readOnlyHint: false, destructiveHint: true },
         },
-        ({ name, paths, index, tab }, extra) => respond(config.maxResultChars, async () => {
+        ({ name, paths, index, tab: given }, extra) => respond(config.maxResultChars, async () => {
+            // the files are read between looking at the tool and calling it, so the tab is settled first
+            const tab = pinTab(link, given);
             const tool = findTool(link, name, tab);
             const properties = tool.inputSchema?.properties as Record<string, unknown> | undefined;
             if (!properties?.files) throw new Error(`${tool.name} is not a file input.`);

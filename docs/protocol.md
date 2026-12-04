@@ -45,6 +45,8 @@ What the agent knows about a tab, and who vouches for it:
 
 The agent passes `tab` as an id or a label. An id is 36 characters and a label at most 32, so the two can never name different tabs. `kind` and `label` are claims of a page that already proved the code. They tell tabs apart, they don't grant anything.
 
+**A label can move.** Once its tab has left, another page may take the label (a reload does exactly that), and `tab: "editor"` then means the new page. An id never moves: it stays with the one connection and fails with "No tab" once that is gone. The built-in tools settle a label to an id once per call, so a call can't end up on a different page than the one they looked at. `search` names tabs by id and shows the label next to it. Check `origin` in `status` before acting on a label, and use the id in anything that has to stay on one page.
+
 ## Tool annotations
 
 `annotations.readOnlyHint === true` is what lets the agent run a tab tool with `read`. Anything else needs `call`. `consequentialHint` and `untrustedContentHint` are passed through for your page's own use.

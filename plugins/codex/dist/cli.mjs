@@ -21512,6 +21512,9 @@ import { basename, dirname as dirname3, extname as extname2, relative as relativ
 
 // src/server/helpers.ts
 var NOT_CONNECTED = "No tab is connected. Call status and give the user the connection string to paste into the page, or call copy_connection.";
+function pinTab(link, tab2) {
+  return link.status().tabs.length ? link.resolve(tab2) : tab2;
+}
 function connectedTools(link, tab2) {
   const tools = link.tools(tab2);
   if (!tools) throw new Error(NOT_CONNECTED);
@@ -21654,7 +21657,8 @@ function registerAttachFile(server, link, setup, config2) {
       },
       annotations: { readOnlyHint: false, destructiveHint: true }
     },
-    ({ name, paths, index, tab: tab2 }, extra) => respond(config2.maxResultChars, async () => {
+    ({ name, paths, index, tab: given }, extra) => respond(config2.maxResultChars, async () => {
+      const tab2 = pinTab(link, given);
       const tool = findTool(link, name, tab2);
       const properties = tool.inputSchema?.properties;
       if (!properties?.files) throw new Error(`${tool.name} is not a file input.`);
@@ -26000,8 +26004,8 @@ function forward(link, name, toolInput, signal, tabId) {
 }
 function searchable(link, tabId) {
   const { tabs } = link.status();
-  if (tabId !== void 0 || tabs.length < 2) return connectedTools(link, tabId).map((tool) => ({ tool, tab: void 0 }));
-  return tabs.flatMap(({ id, label }) => connectedTools(link, id).map((tool) => ({ tool, tab: label ?? id })));
+  if (tabId !== void 0 || tabs.length < 2) return connectedTools(link, tabId).map((tool) => ({ tool, tab: void 0, label: null }));
+  return tabs.flatMap(({ id, label }) => connectedTools(link, id).map((tool) => ({ tool, tab: id, label })));
 }
 function registerMetaTools(server, link, config2) {
   const max = config2.maxResultChars;
@@ -26053,8 +26057,10 @@ function registerMetaTools(server, link, config2) {
       return {
         total: matched.length,
         offset,
-        tools: matched.slice(offset, offset + limit).map(({ tool, tab: tabId }) => ({
+        tools: matched.slice(offset, offset + limit).map(({ tool, tab: tabId, label }) => ({
+          // the id is what a result names a tab by. The label is shown to read it, and it can move to another page
           tab: tabId,
+          label: label ?? void 0,
           name: tool.name,
           description: tool.description,
           readOnly: tool.annotations?.readOnlyHint === true
@@ -26065,7 +26071,7 @@ function registerMetaTools(server, link, config2) {
   server.registerTool(
     "describe",
     { description: "Shows one tab tool's description and input shape.", inputSchema: { name: external_exports.string(), tab }, annotations: { readOnlyHint: true } },
-    ({ name, tab: tabId }) => respond(max, async () => findTool(link, name, tabId))
+    ({ name, tab: tab2 }) => respond(max, async () => findTool(link, name, pinTab(link, tab2)))
   );
   server.registerTool(
     "read",
@@ -26074,7 +26080,8 @@ function registerMetaTools(server, link, config2) {
       inputSchema: { name: external_exports.string(), input, tab },
       annotations: { readOnlyHint: true }
     },
-    ({ name, input: toolInput, tab: tabId }, extra) => respond(max, async () => {
+    ({ name, input: toolInput, tab: tab2 }, extra) => respond(max, async () => {
+      const tabId = pinTab(link, tab2);
       const tool = findTool(link, name, tabId);
       if (tool.annotations?.readOnlyHint !== true) throw new Error(`${tool.name} is not read-only. Use call.`);
       return forward(link, tool.name, toolInput, extra.signal, tabId);
@@ -26087,7 +26094,10 @@ function registerMetaTools(server, link, config2) {
       inputSchema: { name: external_exports.string(), input, tab },
       annotations: { readOnlyHint: false, destructiveHint: true }
     },
-    ({ name, input: toolInput, tab: tabId }, extra) => respond(max, async () => forward(link, findTool(link, name, tabId).name, toolInput, extra.signal, tabId))
+    ({ name, input: toolInput, tab: tab2 }, extra) => respond(max, async () => {
+      const tabId = pinTab(link, tab2);
+      return forward(link, findTool(link, name, tabId).name, toolInput, extra.signal, tabId);
+    })
   );
 }
 
@@ -26302,6 +26312,15 @@ var TabLink = class {
     const tab2 = this.connected.get(ref) ?? tabs.find((item) => item.label === ref);
     if (!tab2) throw new Error(`No tab ${ref}. Connected: ${list()}`);
     return tab2;
+  }
+  /**
+   * The id of the tab that `ref` means right now. A label moves to another page when its owner leaves, so a tool that
+   * looks at a tab and then calls it settles the tab once with this and uses the id from then on.
+   *
+   * @throws like `call` when no tab is connected or the tab can't be told
+   */
+  resolve(ref) {
+    return this.select(ref).id;
   }
   /** What the relay is holding, for tests that check nothing is left behind after tabs leave. */
   stats() {
