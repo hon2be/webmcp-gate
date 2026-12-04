@@ -16,6 +16,7 @@ Unknown keys are an error, so a typo doesn't silently do nothing. A problem in t
 | `port` | integer 1024-65535 | `41357` | First port to try |
 | `portRange` | integer 1-100 | `50` | Ports to try. Each agent session needs its own relay |
 | `kinds` | string[] (1-20, each `^[a-z][a-z0-9-]{0,31}$`) | none | Page kinds allowed to connect. When set, a tab must declare one as its `kind` (`connectBridge({ kind })`) or it is refused. Not set: any kind, or none |
+| `ordering` | `tab` \| `origin` \| `relay` | `tab` | What a `call` waits for before it runs. `tab`: the earlier `call`s on the same tab. `origin`: those on any tab of the same origin. `relay`: every `call`. Use `origin` or `relay` when tabs share state, such as one backend. One at a time, in the order they were made. `read` never waits. See [Calls and ordering](architecture.md#calls-and-ordering) |
 | `callTimeoutMs` | positive integer | `120000` | Limit of one call, approval time included |
 | `maxResultChars` | positive integer | `100000` | Longer results are cut with a note |
 | `extras.attachFile` | `{ dir, allowedTypes?, maxMb? }` | off | Turns on `attach_file`, see below. Without `dir` the tool is **not registered** |
@@ -24,7 +25,7 @@ Unknown keys are an error, so a typo doesn't silently do nothing. A problem in t
 ## `tools(server, bridge, z)`
 
 - `server` is the SDK's `McpServer`. Use `server.registerTool(name, { description, inputSchema, annotations }, handler)` like in any MCP server. `inputSchema` is a zod shape (`{ field: z.string() }`).
-- `bridge.call(name, input?, signal?, tab?)` runs a tab tool (rejects with no tab, a missing tool or a timeout), `bridge.tools(tab?)` lists them (`null` with no tab). `tab` is an id or a label from `status` and is required when several tabs are connected, `bridge.status()` is what `status` returns. A label can move to another page once its owner has left, so a tool that looks at a tab and then calls it should take the `id` from `bridge.status()` and pass that.
+- `bridge.call(name, input?, signal?, tab?, { ordered? })` runs a tab tool (pass `{ ordered: true }` for one that changes things, so it waits like the built-in `call`) (rejects with no tab, a missing tool or a timeout), `bridge.tools(tab?)` lists them (`null` with no tab). `tab` is an id or a label from `status` and is required when several tabs are connected, `bridge.status()` is what `status` returns. A label can move to another page once its owner has left, so a tool that looks at a tab and then calls it should take the `id` from `bridge.status()` and pass that.
 - `z` is the zod bundled with the relay, so no import or install is needed. A config can't import its own zod: it is a package import, so the config would be refused (see the single-file rule above).
 - Handlers run in the relay (Node), not in the page. A throw becomes an error result.
 - The names `status`, `copy_connection`, `search`, `describe`, `read`, `call` and `attach_file` are reserved. Registering one throws, registration stops there (tools before it stay), the relay still starts, and `status.warnings` says why.

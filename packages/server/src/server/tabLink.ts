@@ -20,8 +20,14 @@ const MAX_TABS = 20;
 const MAX_PAYLOAD = 20 * 1024 * 1024;
 const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
 
+/** Ordered calls waiting behind the running one, per tab. Past this a call is refused, so a stuck tab can't make the queue grow without end. */
+const MAX_QUEUED = 20;
+
 /** Appended whenever we can't tell if the tab ran the call. */
 const UNKNOWN_OUTCOME = "The action may have run. Check the result in the page before trying again.";
+
+/** A call that was sent and may or may not have run (timeout, cancel, tab gone). Calls queued behind it are not sent. */
+class UnknownOutcomeError extends Error {}
 
 interface Tab {
     /** A UUID, so an old id can't reach a new window and ids of different relays never match. */
@@ -38,6 +44,33 @@ interface Tab {
     principal: Principal;
 }
 
+/** Ordered calls that wait for each other: one lane per tab, per origin, or for the whole relay (`ordering`). */
+interface Lane {
+    /** An ordered call of this lane was sent and has not ended yet. */
+    busy: boolean;
+    /** Calls waiting for it, oldest first. Nothing in here has been sent to a tab. */
+    queue: Queued[];
+}
+
+/** An ordered call that has not been sent yet. */
+interface Queued {
+    /** The tab it is for. A tab that leaves takes its waiting calls with it. */
+    tab: Tab;
+    start: () => void;
+    /** Rejects the call. The tab never saw it, so the caller is told it did not run. */
+    refuse: (reason: string) => void;
+}
+
+/** How `call` is run. */
+export interface CallOptions {
+    /**
+     * Wait for the ordered calls before it, one at a time in the order they were made. What it waits for is the
+     * config's `ordering`: the calls on the same tab (default), on the same origin, or on the whole relay.
+     * Leave it off for calls that only read.
+     */
+    ordered?: boolean;
+}
+
 interface Pending {
     /** The tab that was asked. Only it may confirm or answer. */
     tab: Tab;
@@ -49,7 +82,7 @@ interface Pending {
     release: () => void;
 }
 
-type LinkConfig = Pick<ResolvedConfig, "origins" | "port" | "portRange" | "kinds" | "callTimeoutMs" | "source" | "notice">;
+type LinkConfig = Pick<ResolvedConfig, "origins" | "port" | "portRange" | "kinds" | "ordering" | "callTimeoutMs" | "source" | "notice">;
 
 /** Manages the tab connection. */
 export class TabLink {
@@ -62,6 +95,8 @@ export class TabLink {
     private port: number | null = null;
     private readonly connected = new Map<string, Tab>();
     private readonly pending = new Map<string, Pending>();
+    /** Only lanes that have a call running or waiting. A lane is dropped when it goes idle, so this doesn't grow. */
+    private readonly lanes = new Map<string, Lane>();
     private readonly config: LinkConfig;
 
     constructor(config: LinkConfig) {
@@ -204,11 +239,29 @@ export class TabLink {
 
     private dropTab(tab: Tab, reason: string): void {
         this.connected.delete(tab.id);
+        // first, so the waiting calls hear "not sent" and not the "may have run" of the call that was on the tab
+        for (const lane of this.lanes.values()) {
+            lane.queue = lane.queue.filter((queued) => {
+                if (queued.tab !== tab) return true;
+                queued.refuse(`${reason} The call was not sent, so it did not run.`);
+                return false;
+            });
+        }
         for (const [id, waiting] of this.pending) {
             if (waiting.tab !== tab) continue;
             this.settle(id);
-            waiting.reject(new Error(`${reason} ${UNKNOWN_OUTCOME}`));
+            waiting.reject(new UnknownOutcomeError(`${reason} ${UNKNOWN_OUTCOME}`));
         }
+    }
+
+    private refuseQueued(lane: Lane, reason: string): void {
+        for (const queued of lane.queue.splice(0)) queued.refuse(reason);
+    }
+
+    /** Which calls wait for each other. */
+    private laneKey(tab: Tab): string {
+        if (this.config.ordering === "relay") return "relay";
+        return this.config.ordering === "origin" ? `origin:${tab.origin}` : `tab:${tab.id}`;
     }
 
     private settle(id: string): void {
@@ -268,8 +321,13 @@ export class TabLink {
     }
 
     /** What the relay is holding, for tests that check nothing is left behind after tabs leave. */
-    stats(): { tabs: number; pending: number } {
-        return { tabs: this.connected.size, pending: this.pending.size };
+    stats(): { tabs: number; pending: number; queued: number; lanes: number } {
+        return {
+            tabs: this.connected.size,
+            pending: this.pending.size,
+            queued: [...this.lanes.values()].reduce((sum, lane) => sum + lane.queue.length, 0),
+            lanes: this.lanes.size,
+        };
     }
 
     /** A tab's tools, `null` when no tab is connected. `tab` is needed when several are. */
@@ -283,19 +341,73 @@ export class TabLink {
      * @param name - tool name
      * @param input - tool input
      * @param signal - aborts the call
-     * @param tabId - which tab, needed when several are connected
+     * @param tabRef - which tab (id or label), needed when several are connected
+     * @param options - `ordered` to queue behind earlier ordered calls on the same tab
      */
-    async call(name: string, input: Record<string, unknown>, signal?: AbortSignal, tabId?: string): Promise<unknown> {
-        const tab = this.select(tabId);
+    async call(name: string, input: Record<string, unknown>, signal?: AbortSignal, tabRef?: string, options: CallOptions = {}): Promise<unknown> {
+        const tab = this.select(tabRef);
         if (!tab.tools.has(name)) throw new Error(`The page has no tool named ${name} right now.`);
         if (signal?.aborted) throw new Error("The call was cancelled.");
+        return options.ordered ? this.enqueue(tab, name, input, signal) : this.dispatch(tab, name, input, signal);
+    }
+
+    /** Runs the call now when nothing is ahead of it in its lane, otherwise after the calls ahead have ended. */
+    private enqueue(tab: Tab, name: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+        const key = this.laneKey(tab);
+        const lane = this.lanes.get(key) ?? { busy: false, queue: [] };
+        return new Promise((resolve, reject) => {
+            const run = () => {
+                lane.busy = true;
+                this.lanes.set(key, lane);
+                // the tool can have left the page while the call waited
+                const sent = tab.tools.has(name) ? this.dispatch(tab, name, input, signal) : Promise.reject(new Error(`The page has no tool named ${name} right now.`));
+                void sent.then(resolve, reject).finally(() => this.advance(key, lane, sent));
+            };
+            if (!lane.busy) return run();
+            if (lane.queue.length >= MAX_QUEUED) return reject(new Error(`${MAX_QUEUED} calls are already waiting. Let them finish first.`));
+            const onAbort = () => {
+                lane.queue.splice(lane.queue.indexOf(queued), 1);
+                reject(new Error("The call was cancelled before it was sent, so it did not run."));
+            };
+            const queued: Queued = {
+                tab,
+                start: () => {
+                    signal?.removeEventListener("abort", onAbort);
+                    run();
+                },
+                refuse: (reason) => {
+                    signal?.removeEventListener("abort", onAbort);
+                    reject(new Error(reason));
+                },
+            };
+            signal?.addEventListener("abort", onAbort, { once: true });
+            lane.queue.push(queued);
+        });
+    }
+
+    /**
+     * The call that held the lane has ended. Start the next one, unless it left its outcome unknown.
+     * The lane stays busy until the next call is chosen, or a new call could jump the queue.
+     */
+    private async advance(key: string, lane: Lane, ended: Promise<unknown>): Promise<void> {
+        const unknown = await ended.then(() => false, (error: unknown) => error instanceof UnknownOutcomeError);
+        // running on could repeat or reorder an action that may already have happened
+        if (unknown) this.refuseQueued(lane, "An earlier call ended without a known result, so this call was not sent. Check the page, then try again.");
+        const next = lane.queue.shift();
+        if (next) return next.start();
+        lane.busy = false;
+        if (this.lanes.get(key) === lane) this.lanes.delete(key);
+    }
+
+    /** Sends one call to the tab and waits for its answer. The time limit starts here, not when the call was queued. */
+    private dispatch(tab: Tab, name: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
         const id = randomUUID();
         return new Promise((resolve, reject) => {
             const cancel = (reason: string) => {
                 if (!this.pending.has(id)) return;
                 this.settle(id);
                 this.send(tab.socket, { type: "cancel", id });
-                reject(new Error(`${reason} ${UNKNOWN_OUTCOME}`));
+                reject(new UnknownOutcomeError(`${reason} ${UNKNOWN_OUTCOME}`));
             };
             const timeout = this.config.callTimeoutMs;
             const expiresAt = Date.now() + timeout;
@@ -313,7 +425,7 @@ export class TabLink {
     /** What custom tools in the config get. */
     api(): BridgeApi {
         return {
-            call: (name, input = {}, signal, tab) => this.call(name, input, signal, tab),
+            call: (name, input = {}, signal, tab, options) => this.call(name, input, signal, tab, options),
             tools: (tab) => this.tools(tab),
             status: () => this.status(),
         };

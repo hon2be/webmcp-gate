@@ -7,7 +7,7 @@ import { ORIGIN, loadTabLink, openTab, tabTool, until } from "./_helpers.mjs";
 const TabLink = await loadTabLink();
 const PORT = 44100 + Math.floor(Math.random() * 40) * 5;
 const start = async (port) => {
-    const link = new TabLink({ origins: [ORIGIN], port, portRange: 5, kinds: undefined, callTimeoutMs: 5_000, source: null, notice: null });
+    const link = new TabLink({ origins: [ORIGIN], port, portRange: 5, kinds: undefined, ordering: "tab", callTimeoutMs: 5_000, source: null, notice: null });
     assert.equal(await link.start(), true);
     return link;
 };
@@ -27,7 +27,7 @@ describe("a tab leaving", () => {
             assert.deepEqual(await link.call("demo.who", {}, undefined, "main"), { ok: true, result: round });
             tab.controller.abort();
             await until(() => link.stats().tabs === 0);
-            assert.deepEqual(link.stats(), { tabs: 0, pending: 0 });
+            assert.deepEqual(link.stats(), { tabs: 0, pending: 0, queued: 0, lanes: 0 });
         }
         link.close();
     });
@@ -41,7 +41,7 @@ describe("a tab leaving", () => {
         await until(() => link.stats().pending === 1);
         tab.controller.abort();
         await assert.rejects(hanging, /The tab disconnected/);
-        assert.deepEqual(link.stats(), { tabs: 0, pending: 0 });
+        assert.deepEqual(link.stats(), { tabs: 0, pending: 0, queued: 0, lanes: 0 });
         link.close();
     });
 
@@ -55,7 +55,7 @@ describe("a tab leaving", () => {
         await until(() => link.stats().pending === 1);
         controller.abort();
         await assert.rejects(hanging, /cancelled/);
-        assert.deepEqual(link.stats(), { tabs: 1, pending: 0 });
+        assert.deepEqual(link.stats(), { tabs: 1, pending: 0, queued: 0, lanes: 0 });
         tab.controller.abort();
         link.close();
     });

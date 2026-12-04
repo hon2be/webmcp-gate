@@ -191,7 +191,7 @@ export function registerAttachFile(server: McpServer, link: TabLink, setup: Atta
             const properties = tool.inputSchema?.properties as Record<string, unknown> | undefined;
             if (!properties?.files) throw new Error(`${tool.name} is not a file input.`);
             const files = await readUploads(paths, setup);
-            return link.call(tool.name, { files, ...(index === undefined ? {} : { index }) }, extra.signal, tab);
+            return link.call(tool.name, { files, ...(index === undefined ? {} : { index }) }, extra.signal, tab, { ordered: true });
         }),
     );
 }

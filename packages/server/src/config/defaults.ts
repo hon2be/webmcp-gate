@@ -20,6 +20,7 @@ export const DEFAULTS: ResolvedConfig = {
     // one port per agent session, so this is how many terminals can run at once
     portRange: 50,
     kinds: undefined,
+    ordering: "tab",
     callTimeoutMs: 120_000,
     maxResultChars: 100_000,
     extras: {},
