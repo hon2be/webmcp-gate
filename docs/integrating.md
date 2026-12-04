@@ -68,3 +68,22 @@ When an https page connects to `ws://127.0.0.1`, recent Chrome may ask the user 
 ## No `crypto.subtle`?
 
 The module computes the proof with WebCrypto, which browsers only offer on https pages and on `localhost`. On a plain `http` page served from another host it can't connect. Use https, or implement the HMAC yourself following [protocol.md](protocol.md).
+
+## Sharing state between tabs
+
+The relay keeps no state of your pages, so it can't go stale. To let the agent compare what several tabs hold, register a **read-only** tool named `state.<topic>` that returns what the tab believes now, and the agent's `ask` tool reads it on every tab in one go:
+
+```ts
+await host.registerTool({
+    name: "state.cart",
+    description: "What this tab shows in the cart",
+    inputSchema: { type: "object" },
+    annotations: { readOnlyHint: true },
+    execute: async () => ({ ok: true, result: { items: cart.items.length } }),
+});
+```
+
+`ask({ topic: "cart" })` returns one answer per tab (`answered`, `failed`, `no-tool` or `not-read-only`, with the tab's id, label, kind and origin), so the agent can see where tabs disagree. A tab that doesn't answer in time (10 seconds at most, or `callTimeoutMs` if that is shorter) is marked `failed` and the others are still returned.
+
+It shows what each tab says **now**. It doesn't say which one is right, and it doesn't tell the agent that a tab has changed since. A write in one tab may not be on screen in another yet, so read again after a write. Change notifications are on the [roadmap](roadmap.md).
+

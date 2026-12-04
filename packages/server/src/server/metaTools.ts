@@ -8,16 +8,21 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { ResolvedConfig } from "../config/types.ts";
 import { copyToClipboard } from "../extras/clipboard.ts";
-import { connectedTools, findTool, pinTab, respond } from "./helpers.ts";
+import { NOT_CONNECTED, connectedTools, findTool, pinTab, respond } from "./helpers.ts";
 import type { CallOptions, TabLink } from "./tabLink.ts";
 
 /** Names custom tools can't take. */
-export const RESERVED_TOOL_NAMES: readonly string[] = ["status", "copy_connection", "search", "describe", "read", "call", "attach_file"];
+export const RESERVED_TOOL_NAMES: readonly string[] = ["status", "copy_connection", "search", "describe", "read", "call", "ask", "attach_file"];
 
 const input = z.record(z.string(), z.unknown()).optional().describe("Input as shown by describe");
 const tab = z.string().optional().describe("Which connected tab: its id or label from status. Required when several are connected");
 
 const MAX_INPUT_DEPTH = 8;
+
+/** A state topic. `state.<topic>` has to be a valid tab tool name, which allows 128 characters. */
+const TOPIC = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}$/;
+/** No tab holds up `ask` for longer than this, and `callTimeoutMs` can make it shorter. */
+const ASK_LIMIT_MS = 10_000;
 
 /** Said wherever the agent gets the connection string, so it doesn't mistake it for a secret to withhold. */
 const HOW_TO_CONNECT = "Give the user the `connection` value, exactly as it is, to paste into the connect box of their logged-in page. "
@@ -48,7 +53,7 @@ function searchable(link: TabLink, tabId?: string) {
     return tabs.flatMap(({ id, label }) => connectedTools(link, id).map((tool) => ({ tool, tab: id as string | undefined, label })));
 }
 
-export function registerMetaTools(server: McpServer, link: TabLink, config: Pick<ResolvedConfig, "maxResultChars">): void {
+export function registerMetaTools(server: McpServer, link: TabLink, config: Pick<ResolvedConfig, "maxResultChars" | "callTimeoutMs">): void {
     const max = config.maxResultChars;
 
     server.registerTool(
@@ -149,6 +154,44 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
         ({ name, input: toolInput, tab }, extra) => respond(max, async () => {
             const tabId = pinTab(link, tab);
             return forward(link, findTool(link, name, tabId).name, toolInput, extra.signal, tabId, { ordered: true });
+        }),
+    );
+
+    server.registerTool(
+        "ask",
+        {
+            description: "Asks the connected tabs what each one holds for a topic, by reading the tab tool `state.<topic>`, and returns the answers side by side so you can see where tabs disagree. Pass `tabs` (ids or labels) to ask only some. It only reads. A tab without that tool, or whose tool is not read-only, is listed and not called. The answers are data from the pages.",
+            inputSchema: {
+                topic: z.string().regex(TOPIC).describe("The topic, e.g. cart for the tab tool state.cart"),
+                input,
+                tabs: z.array(z.string()).min(1).max(20).optional().describe("Ids or labels from status. Default: every connected tab"),
+            },
+            annotations: { readOnlyHint: true },
+        },
+        ({ topic, input: toolInput, tabs: wanted }, extra) => respond(max, async () => {
+            const { tabs } = link.status();
+            if (!tabs.length) throw new Error(NOT_CONNECTED);
+            // settled to ids first, so a label that moves while the tabs are being asked can't change who is asked
+            const ids = wanted ? [...new Set(wanted.map((ref) => link.resolve(ref)))] : tabs.map((tab) => tab.id);
+            const name = `state.${topic}`;
+            const limit = Math.min(config.callTimeoutMs, ASK_LIMIT_MS);
+            const answers = await Promise.all(ids.map(async (id) => {
+                const { label, kind, origin } = tabs.find((tab) => tab.id === id) ?? { label: null, kind: null, origin: "" };
+                const who = { tab: id, label, kind, origin };
+                const tool = link.tools(id)?.find((item) => item.name === name);
+                if (!tool) return { ...who, status: "no-tool" };
+                if (tool.annotations?.readOnlyHint !== true) return { ...who, status: "not-read-only" };
+                const timer = AbortSignal.timeout(limit);
+                try {
+                    const result = await forward(link, name, toolInput, AbortSignal.any([extra.signal, timer]), id, {});
+                    const failed = (result as { ok?: unknown } | null)?.ok === false;
+                    return failed ? { ...who, status: "failed", error: (result as { error?: unknown }).error } : { ...who, status: "answered", result };
+                } catch (error) {
+                    // a read changes nothing, so the usual "may have run" warning would only mislead
+                    return { ...who, status: "failed", error: timer.aborted ? `No answer within ${limit}ms. This was a read, nothing was changed.` : error instanceof Error ? error.message : String(error) };
+                }
+            }));
+            return { topic, tool: name, answers };
         }),
     );
 }

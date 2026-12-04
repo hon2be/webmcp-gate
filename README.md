@@ -117,6 +117,7 @@ Use `claude` or `all` instead of `codex`, and restart the agent afterwards.
 | `describe` | One tool's input shape |
 | `read` | Runs a read-only page tool |
 | `call` | Runs any other page tool |
+| `ask` | Asks every tab what it holds for a topic (`state.<topic>`), answers side by side |
 | `attach_file` | Optional. Attaches a file from the one folder you allow |
 
 ## Several windows and tabs
