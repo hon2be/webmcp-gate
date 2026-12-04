@@ -1,10 +1,10 @@
 // What a tab is: a relay-made UUID, the origin the relay saw, and the kind and label the page claims
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ORIGIN, makeProject, openTab, startAgent, tabTool, trustProject, until } from "./_helpers.mjs";
+import { ORIGIN, loadTabLink, makeProject, openTab, startAgent, tabTool, trustProject, until } from "./_helpers.mjs";
 import { joinRelay } from "./independent-client.mjs";
-import { TabLink } from "../packages/server/src/server/tabLink.ts";
 
+const TabLink = await loadTabLink();
 const PORT = 43500 + Math.floor(Math.random() * 40) * 5;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const OTHER_ORIGIN = "http://localhost:4444";

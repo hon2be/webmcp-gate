@@ -2,9 +2,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
-import { ORIGIN, openTab, tabTool, until } from "./_helpers.mjs";
-import { TabLink } from "../packages/server/src/server/tabLink.ts";
+import { ORIGIN, loadTabLink, openTab, tabTool, until } from "./_helpers.mjs";
 
+const TabLink = await loadTabLink();
 const PORT = 44100 + Math.floor(Math.random() * 40) * 5;
 const start = async (port) => {
     const link = new TabLink({ origins: [ORIGIN], port, portRange: 5, kinds: undefined, callTimeoutMs: 5_000, source: null, notice: null });

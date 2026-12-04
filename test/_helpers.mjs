@@ -5,7 +5,8 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { after } from "node:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build } from "esbuild";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import WS from "ws";
@@ -117,3 +118,28 @@ export const tabTool = (name, execute, readOnly = false) => ({
 });
 
 export { WS, connectBridge };
+
+let tabLink;
+/**
+ * The relay's `TabLink` class, bundled from source with esbuild, for tests that look at what the relay holds.
+ * Importing the .ts file directly would need Node to strip types, which Node 20 can't.
+ */
+export function loadTabLink() {
+    tabLink ??= (async () => {
+        const outfile = join(await tempDir("webmcp-gate-tablink-"), "tabLink.mjs");
+        await build({
+            entryPoints: [join(ROOT, "packages/server/src/server/tabLink.ts")],
+            outfile,
+            bundle: true,
+            format: "esm",
+            platform: "node",
+            target: "es2022",
+            logLevel: "silent",
+            // ws and the SDK are CommonJS in places and need require, same as the real bundle
+            banner: { js: 'import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);' },
+        });
+        return (await import(pathToFileURL(outfile).href)).TabLink;
+    })();
+    return tabLink;
+}
+
