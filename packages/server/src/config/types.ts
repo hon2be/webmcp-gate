@@ -8,9 +8,17 @@ import type { TabTool } from "@webmcp-gate/protocol";
 
 /** One connected tab. */
 export interface TabStatus {
-    /** Pass it as `tab` to say which window a call is for. */
+    /** A UUID the relay made up, so it never repeats. Pass it as `tab`, or pass `label` instead. */
     id: string;
+    /** The origin the relay saw on the socket. The page can't fake it, unlike `title` and `url`. */
+    origin: string;
+    /** What the page says it is, `null` when it didn't say. A claim by the page, checked for shape only. */
+    kind: string | null;
+    /** The name the page gave itself, unique among the connected tabs. Also works as `tab`. A claim by the page. */
+    label: string | null;
+    /** The page's own report. */
     title: string;
+    /** The page's own report. */
     url: string;
     toolCount: number;
 }
@@ -52,6 +60,8 @@ export interface Config {
     port?: number;
     /** How many ports to try. */
     portRange?: number;
+    /** Page kinds allowed to connect. When set, a tab must declare one of these as its `kind` or it is refused. */
+    kinds?: string[];
     /** Time limit of one tool call, approval time included. */
     callTimeoutMs?: number;
     /** Results longer than this are cut. */
@@ -69,6 +79,7 @@ export interface ResolvedConfig {
     instructions: string;
     port: number;
     portRange: number;
+    kinds: string[] | undefined;
     callTimeoutMs: number;
     maxResultChars: number;
     extras: NonNullable<Config["extras"]>;

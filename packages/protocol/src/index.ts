@@ -14,7 +14,15 @@ export const CLOSE = {
     badProtocol: 4002,
     replaced: 4003,
     badMessage: 4004,
+    /** The tab's `kind` or `label` is malformed, not allowed by the relay, or the label is taken. */
+    badManifest: 4005,
 } as const;
+
+/**
+ * A tab `kind` or `label`: lowercase, starts with a letter, 32 characters at most. A tab id is a UUID (36 characters),
+ * so a name can never equal an id and `tab` can take either one.
+ */
+export const TAB_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** A tool the tab publishes (WebMCP shape, same as `document.modelContext.registerTool`). */
 export interface TabTool {
@@ -30,7 +38,8 @@ export interface TabTool {
  * can neither collect the code nor pose as the relay.
  */
 export type TabMessage =
-    | { type: "hello"; protocol: number; nonce: string; title: string; url: string }
+    // `kind` and `label` are the page's own claims, the relay checks their shape (and `kind` against its config) after the proof
+    | { type: "hello"; protocol: number; nonce: string; title: string; url: string; kind?: string; label?: string }
     | { type: "auth"; proof: string }
     | { type: "tools"; tools: TabTool[] }
     | { type: "check"; id: string }

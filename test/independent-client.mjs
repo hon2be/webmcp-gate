@@ -10,7 +10,7 @@ const proof = (code, side, first, second) => createHmac("sha256", code).update(`
  * Resolves with `{ ws, log }` after `welcome`, rejects when the relay proves wrong or the socket closes first.
  * A rejection carries `sent`, the types of the messages this client sent, so a test can see what never went out.
  */
-export function joinRelay({ connection, origin, tools, wrongCode = false }) {
+export function joinRelay({ connection, origin, tools, wrongCode = false, manifest = {} }) {
     const [, port, shown] = connection.split(".");
     // a client that is given the wrong code, to see that the relay's proof is what fails first
     const code = wrongCode ? "00000-00000-00000-00000" : shown;
@@ -28,7 +28,7 @@ export function joinRelay({ connection, origin, tools, wrongCode = false }) {
     return new Promise((resolveJoin, rejectJoin) => {
         const resolve = resolveJoin;
         const reject = (error) => rejectJoin(Object.assign(error, { sent }));
-        ws.on("open", () => send({ type: "hello", protocol: 1, nonce, title: "independent", url: origin }));
+        ws.on("open", () => send({ type: "hello", protocol: 1, nonce, title: "independent", url: origin, ...manifest }));
         ws.on("close", (closeCode) => ready || reject(new Error(`closed before welcome (${closeCode})`)));
         ws.on("error", reject);
         ws.on("message", async (raw) => {

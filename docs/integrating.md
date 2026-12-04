@@ -10,6 +10,8 @@ const host = connectBridge({
     connection,                                      // what the agent's `status` tool shows
     signal: controller.signal,
     onState: (state) => console.log(state),
+    kind: "editor",                                  // optional: what this page is
+    label: "main",                                   // optional: a name the agent can pass as `tab`
 });
 
 await host.registerTool({
@@ -25,9 +27,9 @@ await host.registerTool({
 
 ## State
 
-`onState` gets one of: `connecting`, `connected`, `blocked` (Chrome refused local network access), `unreachable` (nothing listening on that port), `bad-code`, `bad-protocol`, `replaced` (another tab took over, only from relays before 0.1.0-alpha.4), `closed`. The host **never reconnects**, show the user a connect box and call `connectBridge` again.
+`onState` gets one of: `connecting`, `connected`, `blocked` (Chrome refused local network access), `unreachable` (nothing listening on that port), `bad-code`, `bad-protocol`, `bad-manifest` (the relay refused `kind` or `label`: not in its `kinds`, or the label is taken), `replaced` (another tab took over, only from relays before 0.1.0-alpha.4), `closed`. The host **never reconnects**, show the user a connect box and call `connectBridge` again.
 
-One page can hold several connections (one `connectBridge` per connection string, each with its own tools registered), and one relay accepts several pages. The agent picks a page by the `tab` id that `status` lists, so give pages a `document.title` or a tool that tells them apart.
+One page can hold several connections (one `connectBridge` per connection string, each with its own tools registered), and one relay accepts several pages. The agent picks a page by the `tab` id (a UUID) or `label` that `status` lists, so give every page a `label`, and a `kind` if your relay config limits `kinds`. `kind` and `label` are lowercase letters, digits and `-`, starting with a letter, 32 at most, and `connectBridge` throws on anything else. `status` also shows the `origin` the relay saw, which is the one thing about a tab that the page can't claim.
 
 ## Tool conventions
 

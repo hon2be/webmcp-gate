@@ -156,7 +156,8 @@ describe("webmcp-gate relay", () => {
         assert.deepEqual((await agent.use("read", { name: "api.demo.list", tab: second })).data, { ok: true, result: ["second"] });
         assert.deepEqual((await agent.use("read", { name: "api.demo.list", tab: first, input: { q: "one" } })).data, { ok: true, result: ["one"] });
         const found = (await agent.use("search", { query: "demo list" })).data.tools.map((t) => t.tab);
-        assert.deepEqual(found.sort(), [first, second]);
+        // ids are UUIDs now, so they don't sort in the order the tabs joined
+        assert.deepEqual(found.sort(), [first, second].sort());
         assert.equal((await agent.use("describe", { name: "api.demo.list", tab: "tab-999" })).isError, true);
         next.controller.abort();
         await until(async () => (await agent.use("status")).data.tab?.id === first);

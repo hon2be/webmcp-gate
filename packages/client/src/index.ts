@@ -3,7 +3,7 @@
  * only has to point its tool registration at this instead.
  */
 import {
-    CLOSE, PROTOCOL_VERSION, SOCKET_PATH, parseConnection, proofText,
+    CLOSE, PROTOCOL_VERSION, SOCKET_PATH, TAB_NAME, parseConnection, proofText,
     type BridgeMessage, type TabMessage, type TabTool,
 } from "@webmcp-gate/protocol";
 
@@ -25,12 +25,16 @@ export interface RunContext {
 }
 
 /** Connection state. */
-export type BridgeState = "connecting" | "connected" | "blocked" | "unreachable" | "bad-code" | "bad-protocol" | "replaced" | "closed";
+export type BridgeState = "connecting" | "connected" | "blocked" | "unreachable" | "bad-code" | "bad-protocol" | "bad-manifest" | "replaced" | "closed";
 
 /** Options for `connectBridge`. */
 export interface ConnectOptions {
     /** The connection string that `status` gave the user. */
     connection: string;
+    /** What this page is (`editor`, `preview` …). A relay whose config lists `kinds` refuses any other. */
+    kind?: string;
+    /** A name the agent can pass as `tab`, unique per relay. A second page with the same label is refused. */
+    label?: string;
     /** Abort to disconnect (e.g. on logout). */
     signal?: AbortSignal;
     /** Called when the state changes. */
@@ -49,6 +53,7 @@ const FINAL: Partial<Record<number, BridgeState>> = {
     [CLOSE.badCode]: "bad-code",
     [CLOSE.badProtocol]: "bad-protocol",
     [CLOSE.replaced]: "replaced",
+    [CLOSE.badManifest]: "bad-manifest",
 };
 const CHECK_TIMEOUT_MS = 3_000;
 const OPEN = 1;
@@ -86,11 +91,14 @@ async function isLocalAccessDenied(): Promise<boolean> {
 /**
  * Connects to the relay.
  *
- * @throws if the connection string has the wrong shape
+ * @throws if the connection string, `kind` or `label` has the wrong shape
  */
 export function connectBridge(options: ConnectOptions): BridgeHost {
     const target = parseConnection(options.connection);
     if (!target) throw new Error("Not a connection string.");
+    for (const [field, value] of [["kind", options.kind], ["label", options.label]] as const) {
+        if (value !== undefined && !TAB_NAME.test(value)) throw new Error(`${field} must match ${TAB_NAME} (lowercase letters, digits and -, starting with a letter, 32 at most).`);
+    }
     const url = `ws://127.0.0.1:${target.port}${SOCKET_PATH}`;
     const tools = new Map<string, HostTool>();
     const running = new Map<string, AbortController>();
@@ -203,7 +211,7 @@ export function connectBridge(options: ConnectOptions): BridgeHost {
         let opened = false;
         current.onopen = () => {
             opened = true;
-            send({ type: "hello", protocol: PROTOCOL_VERSION, nonce, title: globalThis.document?.title ?? "", url: globalThis.location?.origin ?? "" });
+            send({ type: "hello", protocol: PROTOCOL_VERSION, nonce, title: globalThis.document?.title ?? "", url: globalThis.location?.origin ?? "", kind: options.kind, label: options.label });
         };
         current.onmessage = (event) => void receive(JSON.parse(String(event.data)) as BridgeMessage).catch(() => current.close(1000));
         current.onclose = (event) => {

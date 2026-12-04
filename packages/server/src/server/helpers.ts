@@ -7,6 +7,15 @@ import type { TabLink } from "./tabLink.ts";
 
 export const NOT_CONNECTED = "No tab is connected. Call status and give the user the connection string to paste into the page, or call copy_connection.";
 
+/**
+ * Settles which tab a tool call means, once, and returns its id. With no tab connected the argument comes back as it is,
+ * so the usual "not connected" message is what the caller reports. A label can move to another page while the call is
+ * under way (the page that held it leaves, another claims it), an id can't.
+ */
+export function pinTab(link: TabLink, tab?: string): string | undefined {
+    return link.status().tabs.length ? link.resolve(tab) : tab;
+}
+
 export function connectedTools(link: TabLink, tab?: string): TabTool[] {
     const tools = link.tools(tab);
     if (!tools) throw new Error(NOT_CONNECTED);
