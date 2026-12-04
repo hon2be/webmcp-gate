@@ -117,6 +117,7 @@ npx -y @webmcp-gate/server@0.1.0 install codex --origin https://app.example.com 
 | `describe` | 도구 하나의 입력 모양 |
 | `read` | 읽기 전용 페이지 도구 실행 |
 | `call` | 그 밖의 페이지 도구 실행 |
+| `ask` | 모든 탭에 같은 주제(`state.<주제>`)를 물어 답을 나란히 보여 줌 |
 | `attach_file` | 선택 기능. 허용한 폴더 하나의 파일을 첨부 |
 
 ## 여러 창과 여러 탭
