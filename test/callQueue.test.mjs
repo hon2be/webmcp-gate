@@ -2,9 +2,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
-import { ORIGIN, openTab, sleep, startAgent, tabTool, until } from "./_helpers.mjs";
-import { TabLink } from "../packages/server/src/server/tabLink.ts";
+import { ORIGIN, loadTabLink, openTab, sleep, startAgent, tabTool, until } from "./_helpers.mjs";
 
+const TabLink = await loadTabLink();
 const PORT = 44400 + Math.floor(Math.random() * 40) * 5;
 const OTHER = "http://localhost:4444";
 const IDLE = { tabs: 0, pending: 0, queued: 0, lanes: 0 };
