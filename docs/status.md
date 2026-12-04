@@ -30,5 +30,11 @@ Version `0.1.0`. Everything below was checked on macOS, most of it on the `0.1.0
 - The proof uses WebCrypto, which browsers only offer on https pages and on `localhost`. A page served over plain `http` from another host cannot compute it with our client.
 - Chrome may ask for "local network access" when an https page connects to `127.0.0.1`.
 - Up to 20 tabs per relay, and tabs on other origins are out of reach. Several tabs were tested with the built client in Node, not in real browser windows.
+- A tab's id belongs to one connection. After a reload the page has a new id, and a call that was running ends with an unknown outcome.
+- A label can move to another page once its owner has left. Use the id where a call must stay on one page. Only `origin` is checked by the relay, `kind`, `label`, `title` and `url` are the page's own claims.
+- `ask` shows what each tab holds now. It doesn't say which one is right and doesn't tell the agent a tab has changed.
+- `call`s wait for each other per tab by default (`ordering`). Nothing orders calls across tabs unless `ordering` is `origin` or `relay`, and nothing undoes a call when a later one fails.
+
+Open items for several tabs and sessions are listed in the [roadmap](roadmap.md#follow-ups-for-several-tabs-and-sessions).
 
 More in [security.md](security.md).
