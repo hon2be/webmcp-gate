@@ -90,12 +90,13 @@ export async function startAgent({ project, port, timeout = 600, origin = ORIGIN
     return { client, use, dir, home, stderr: () => stderr.join("") };
 }
 
-/** A page tab using the built browser module, with a socket that sends the given Origin. */
-export function openTab(connection, origin = ORIGIN) {
+/** A page tab using the built browser module, with a socket that sends the given Origin. `manifest` is `{ kind, label }`. */
+export function openTab(connection, origin = ORIGIN, manifest = {}) {
     const states = [];
     const controller = new AbortController();
     const host = connectBridge({
         connection,
+        ...manifest,
         signal: controller.signal,
         onState: (state) => states.push(state),
         createSocket: (url) => {

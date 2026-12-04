@@ -5,7 +5,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import {
-    CLOSE, PROTOCOL_VERSION, SOCKET_PATH, formatConnection, proofText,
+    CLOSE, PROTOCOL_VERSION, SOCKET_PATH, TAB_NAME, formatConnection, proofText,
     type BridgeMessage, type TabMessage, type TabTool,
 } from "@webmcp-gate/protocol";
 import type { BridgeApi, BridgeStatus, ResolvedConfig } from "../config/types.ts";
@@ -24,9 +24,13 @@ const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
 const UNKNOWN_OUTCOME = "The action may have run. Check the result in the page before trying again.";
 
 interface Tab {
-    /** `tab-1`, `tab-2` … never reused while the relay runs, so an old id can't reach a new window. */
+    /** A UUID, so an old id can't reach a new window and ids of different relays never match. */
     id: string;
     socket: WebSocket;
+    /** Seen by the relay on the socket, not claimed by the page. */
+    origin: string;
+    kind: string | null;
+    label: string | null;
     title: string;
     url: string;
     tools: Map<string, TabTool>;
@@ -41,9 +45,11 @@ interface Pending {
     reject: (error: Error) => void;
     timer: NodeJS.Timeout;
     expiresAt: number;
+    /** Takes the abort listener off the caller's signal. A signal can outlive many calls. */
+    release: () => void;
 }
 
-type LinkConfig = Pick<ResolvedConfig, "origins" | "port" | "portRange" | "callTimeoutMs" | "source" | "notice">;
+type LinkConfig = Pick<ResolvedConfig, "origins" | "port" | "portRange" | "kinds" | "callTimeoutMs" | "source" | "notice">;
 
 /** Manages the tab connection. */
 export class TabLink {
@@ -55,7 +61,6 @@ export class TabLink {
     private server: WebSocketServer | null = null;
     private port: number | null = null;
     private readonly connected = new Map<string, Tab>();
-    private joinedCount = 0;
     private readonly pending = new Map<string, Pending>();
     private readonly config: LinkConfig;
 
@@ -99,7 +104,7 @@ export class TabLink {
         let joined: Tab | null = null;
         let heartbeat: NodeJS.Timeout | undefined;
         let alive = true;
-        let greeting: { nonce: string; mine: string; title: string; url: string } | null = null;
+        let greeting: { nonce: string; mine: string; title: string; url: string; kind: unknown; label: unknown } | null = null;
         const helloTimer = setTimeout(() => socket.close(CLOSE.badMessage, "hello timeout"), HELLO_TIMEOUT_MS);
         socket.on("error", () => socket.terminate());
         socket.on("pong", () => (alive = true));
@@ -120,9 +125,10 @@ export class TabLink {
                 if (!greeting) {
                     if (message?.type !== "hello" || typeof message.nonce !== "string") return socket.close(CLOSE.badMessage, "hello first");
                     if (message.protocol !== PROTOCOL_VERSION) return socket.close(CLOSE.badProtocol, "protocol");
+                    if (![message.kind, message.label].every((value) => value === undefined || typeof value === "string")) return socket.close(CLOSE.badMessage, "bad manifest");
                     // the proof below is a sample to guess the code against, so it is handed out sparingly
                     if (!this.proof.beginChallenge()) return socket.close(CLOSE.badCode, "locked");
-                    greeting = { nonce: message.nonce, mine: randomBytes(16).toString("hex"), title: String(message.title).slice(0, 200), url: String(message.url).slice(0, 500) };
+                    greeting = { nonce: message.nonce, mine: randomBytes(16).toString("hex"), title: String(message.title).slice(0, 200), url: String(message.url).slice(0, 500), kind: message.kind, label: message.label };
                     // the relay proves it knows the code first
                     this.send(socket, { type: "challenge", nonce: greeting.mine, proof: this.proof.prove(proofText("relay", greeting.nonce, greeting.mine)) });
                     return;
@@ -133,7 +139,10 @@ export class TabLink {
                 // the page may have gone away while its proof was being checked
                 if (socket.readyState !== socket.OPEN) return;
                 if (this.connected.size >= MAX_TABS) return socket.close(1013, "too many tabs");
-                joined = { id: `tab-${++this.joinedCount}`, socket, title: greeting.title, url: greeting.url, tools: new Map(), principal: result.principal };
+                // only a page that knows the code learns why its manifest was refused
+                const manifest = this.checkManifest(greeting.kind, greeting.label);
+                if (!manifest.ok) return socket.close(CLOSE.badManifest, manifest.reason);
+                joined = { id: this.newId(), socket, origin, kind: manifest.kind, label: manifest.label, title: greeting.title, url: greeting.url, tools: new Map(), principal: result.principal };
                 clearTimeout(helloTimer);
                 this.connected.set(joined.id, joined);
                 heartbeat = setInterval(() => {
@@ -167,6 +176,25 @@ export class TabLink {
         });
     }
 
+    /** A UUID no connected tab has. A repeat is astronomically unlikely, the loop makes it impossible. */
+    private newId(): string {
+        let id = randomUUID();
+        while (this.connected.has(id)) id = randomUUID();
+        return id;
+    }
+
+    /** Shape of `kind` and `label`, `kind` against the config's list, and the label against the tabs already connected. */
+    private checkManifest(kind: unknown, label: unknown): { ok: true; kind: string | null; label: string | null } | { ok: false; reason: string } {
+        const name = (value: unknown): string | null | undefined => (value === undefined ? null : typeof value === "string" && TAB_NAME.test(value) ? value : undefined);
+        const checkedKind = name(kind);
+        const checkedLabel = name(label);
+        if (checkedKind === undefined) return { ok: false, reason: "bad kind" };
+        if (checkedLabel === undefined) return { ok: false, reason: "bad label" };
+        if (this.config.kinds && (checkedKind === null || !this.config.kinds.includes(checkedKind))) return { ok: false, reason: "kind not allowed" };
+        if (checkedLabel !== null && [...this.connected.values()].some((tab) => tab.label === checkedLabel)) return { ok: false, reason: "label in use" };
+        return { ok: true, kind: checkedKind, label: checkedLabel };
+    }
+
     /** Closes the connection of a revoked principal. */
     private dropPrincipal(principal: Principal): void {
         for (const tab of this.connected.values()) {
@@ -184,7 +212,10 @@ export class TabLink {
     }
 
     private settle(id: string): void {
-        clearTimeout(this.pending.get(id)?.timer);
+        const waiting = this.pending.get(id);
+        if (!waiting) return;
+        clearTimeout(waiting.timer);
+        waiting.release();
         this.pending.delete(id);
     }
 
@@ -194,7 +225,7 @@ export class TabLink {
 
     /** Connection state. */
     status(): BridgeStatus {
-        const tabs = [...this.connected.values()].map(({ id, title, url, tools }) => ({ id, title, url, toolCount: tools.size }));
+        const tabs = [...this.connected.values()].map(({ id, origin, kind, label, title, url, tools }) => ({ id, origin, kind, label, title, url, toolCount: tools.size }));
         return {
             listening: this.port !== null,
             connection: this.port === null ? null : formatConnection(this.port, this.proof.code),
@@ -208,21 +239,27 @@ export class TabLink {
     }
 
     /**
-     * The tab to work with. With several connected the id has to be given, so a call can't land in the wrong window.
+     * The tab to work with, by id or by label. With several connected one has to be given, so a call can't land in the wrong window.
+     * An id is a UUID and a label can't be 36 characters long, so the two can't mean different tabs.
      *
      * @throws with the list of tabs when it can't tell which one is meant
      */
-    private select(id?: string): Tab {
+    private select(ref?: string): Tab {
         const tabs = [...this.connected.values()];
         if (!tabs.length) throw new Error("No tab is connected.");
-        const list = () => tabs.map((tab) => `${tab.id} (${tab.title || "untitled"}, ${tab.url})`).join("; ");
-        if (id === undefined) {
-            if (tabs.length > 1) throw new Error(`Several tabs are connected. Pass \`tab\`: ${list()}`);
+        const list = () => tabs.map((tab) => `${tab.id}${tab.label ? ` "${tab.label}"` : ""} (${tab.kind ?? "no kind"}, ${tab.origin}, ${tab.title || "untitled"})`).join("; ");
+        if (ref === undefined) {
+            if (tabs.length > 1) throw new Error(`Several tabs are connected. Pass \`tab\` (id or label): ${list()}`);
             return tabs[0];
         }
-        const tab = this.connected.get(id);
-        if (!tab) throw new Error(`No tab ${id}. Connected: ${list()}`);
+        const tab = this.connected.get(ref) ?? tabs.find((item) => item.label === ref);
+        if (!tab) throw new Error(`No tab ${ref}. Connected: ${list()}`);
         return tab;
+    }
+
+    /** What the relay is holding, for tests that check nothing is left behind after tabs leave. */
+    stats(): { tabs: number; pending: number } {
+        return { tabs: this.connected.size, pending: this.pending.size };
     }
 
     /** A tab's tools, `null` when no tab is connected. `tab` is needed when several are. */
@@ -252,8 +289,13 @@ export class TabLink {
             };
             const timeout = this.config.callTimeoutMs;
             const expiresAt = Date.now() + timeout;
-            this.pending.set(id, { tab, resolve, reject, expiresAt, timer: setTimeout(() => cancel(`No answer within ${timeout}ms.`), timeout) });
-            signal?.addEventListener("abort", () => cancel("The call was cancelled."), { once: true });
+            const onAbort = () => cancel("The call was cancelled.");
+            signal?.addEventListener("abort", onAbort, { once: true });
+            this.pending.set(id, {
+                tab, resolve, reject, expiresAt,
+                timer: setTimeout(() => cancel(`No answer within ${timeout}ms.`), timeout),
+                release: () => signal?.removeEventListener("abort", onAbort),
+            });
             this.send(tab.socket, { type: "call", id, name, input, expiresAt });
         });
     }

@@ -15,7 +15,7 @@ import type { TabLink } from "./tabLink.ts";
 export const RESERVED_TOOL_NAMES: readonly string[] = ["status", "copy_connection", "search", "describe", "read", "call", "attach_file"];
 
 const input = z.record(z.string(), z.unknown()).optional().describe("Input as shown by describe");
-const tab = z.string().optional().describe("Which connected tab (id from status). Required when several are connected");
+const tab = z.string().optional().describe("Which connected tab: its id or label from status. Required when several are connected");
 
 const MAX_INPUT_DEPTH = 8;
 
@@ -45,7 +45,8 @@ function forward(link: TabLink, name: string, toolInput: Record<string, unknown>
 function searchable(link: TabLink, tabId?: string) {
     const { tabs } = link.status();
     if (tabId !== undefined || tabs.length < 2) return connectedTools(link, tabId).map((tool) => ({ tool, tab: undefined as string | undefined }));
-    return tabs.flatMap(({ id }) => connectedTools(link, id).map((tool) => ({ tool, tab: id as string | undefined })));
+    // the label is shorter than an id and works as `tab` just the same
+    return tabs.flatMap(({ id, label }) => connectedTools(link, id).map((tool) => ({ tool, tab: (label ?? id) as string | undefined })));
 }
 
 export function registerMetaTools(server: McpServer, link: TabLink, config: Pick<ResolvedConfig, "maxResultChars">): void {

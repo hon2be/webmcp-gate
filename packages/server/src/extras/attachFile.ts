@@ -180,7 +180,7 @@ export function registerAttachFile(server: McpServer, link: TabLink, setup: Atta
                 name: z.string(),
                 paths: z.array(z.string()).min(1).max(MAX_FILES),
                 index: z.number().int().min(0).optional().describe("Which one, when the page has several file inputs"),
-                tab: z.string().optional().describe("Which connected tab (id from status). Required when several are connected"),
+                tab: z.string().optional().describe("Which connected tab: its id or label from status. Required when several are connected"),
             },
             annotations: { readOnlyHint: false, destructiveHint: true },
         },

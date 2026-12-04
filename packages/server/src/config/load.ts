@@ -6,6 +6,7 @@ import { access, realpath } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
+import { TAB_NAME } from "@webmcp-gate/protocol";
 import { DEFAULTS } from "./defaults.ts";
 import { parseOrigin } from "./origins.ts";
 import type { Config, ResolvedConfig } from "./types.ts";
@@ -45,6 +46,7 @@ const schema = z.object({
     instructions: z.string().optional(),
     port: z.number().int().min(1024).max(65_535).optional(),
     portRange: positive.max(100).optional(),
+    kinds: z.array(z.string().regex(TAB_NAME, "lowercase letters, digits and -, starting with a letter, 32 at most")).min(1).max(20).refine((list) => new Set(list).size === list.length, "no duplicates").optional(),
     callTimeoutMs: positive.optional(),
     maxResultChars: positive.optional(),
     extras: z.object({

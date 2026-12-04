@@ -6,7 +6,7 @@
 
 | Direction | Message | Meaning |
 |---|---|---|
-| tab → relay | `{ type: "hello", protocol: 1, nonce, title, url }` | First message |
+| tab → relay | `{ type: "hello", protocol: 1, nonce, title, url, kind?, label? }` | First message. `kind` and `label` are optional, see [Tab manifest](#tab-manifest) |
 | relay → tab | `{ type: "challenge", nonce, proof }` | The relay proves first (`relay:tab:relay`). If it's wrong, the tab hangs up |
 | tab → relay | `{ type: "auth", proof }` | The tab's proof (`tab:relay:tab`) |
 | relay → tab | `{ type: "welcome", protocol: 1 }` | Accepted. The tab ignores any `call` before this |
@@ -24,11 +24,26 @@ The tab **does not reconnect.** If the connection drops, the user connects again
 | 4001 | Wrong proof, or locked: too many wrong proofs, or too many `hello` messages in a minute |
 | 4002 | Protocol version mismatch |
 | 4003 | Another tab connected |
-| 4004 | Malformed message |
+| 4004 | Malformed message (`kind` or `label` that is not a string is one) |
+| 4005 | Manifest refused: `kind` or `label` has the wrong shape, `kind` is not in the relay's `kinds`, or the `label` is taken. Sent only after the proof, so a page without the code learns nothing about the relay's config |
 
 The connection string pasted into the page is `wgate1.<port>.<code>` (the `1` is the protocol version). The code is 20 characters from `0-9 A-Z` without `I L O U`, in four groups of five: `XXXXX-XXXXX-XXXXX-XXXXX` (about 100 bits). Before the first release the code was 12 characters in three groups of four; the format changed while the protocol was still unreleased, so the version stays 1.
 
 **The relay hands out its proof sparingly.** It sends a `challenge` to at most 30 `hello` messages per minute. The 31st gets close code 4001 (`locked`) and no `challenge`. A wrong `auth` proof still counts toward the existing lockout of 5 per minute. A client that connects once is never affected, and one that has to retry should wait.
+
+## Tab manifest
+
+What the agent knows about a tab, and who vouches for it:
+
+| Field | Set by | Rule |
+|---|---|---|
+| `id` | the relay | A new UUID for every connection, never repeated while the relay runs, and different from the ids of other relays. The page is not told its id |
+| `origin` | the relay | The `Origin` header of the socket. A page can't fake it |
+| `kind` | the page, in `hello` | Optional. `^[a-z][a-z0-9-]{0,31}$`. If the relay's config lists `kinds`, a tab must declare one of them |
+| `label` | the page, in `hello` | Optional. Same pattern. Unique among the tabs of one relay, a second tab with a taken label is refused (4005). The label is free again once its tab has left |
+| `title`, `url` | the page, in `hello` | Reported as they are, nothing checks them. Don't treat them as who the page is |
+
+The agent passes `tab` as an id or a label. An id is 36 characters and a label at most 32, so the two can never name different tabs. `kind` and `label` are claims of a page that already proved the code. They tell tabs apart, they don't grant anything.
 
 ## Tool annotations
 
