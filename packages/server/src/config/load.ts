@@ -47,6 +47,7 @@ const schema = z.object({
     port: z.number().int().min(1024).max(65_535).optional(),
     portRange: positive.max(100).optional(),
     kinds: z.array(z.string().regex(TAB_NAME, "lowercase letters, digits and -, starting with a letter, 32 at most")).min(1).max(20).refine((list) => new Set(list).size === list.length, "no duplicates").optional(),
+    ordering: z.enum(["tab", "origin", "relay"]).optional(),
     callTimeoutMs: positive.optional(),
     maxResultChars: positive.optional(),
     extras: z.object({

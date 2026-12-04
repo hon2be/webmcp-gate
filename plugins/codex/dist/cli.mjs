@@ -21250,6 +21250,7 @@ var DEFAULTS = {
   // one port per agent session, so this is how many terminals can run at once
   portRange: 50,
   kinds: void 0,
+  ordering: "tab",
   callTimeoutMs: 12e4,
   maxResultChars: 1e5,
   extras: {},
@@ -21398,6 +21399,7 @@ var schema = external_exports.object({
   port: external_exports.number().int().min(1024).max(65535).optional(),
   portRange: positive.max(100).optional(),
   kinds: external_exports.array(external_exports.string().regex(TAB_NAME, "lowercase letters, digits and -, starting with a letter, 32 at most")).min(1).max(20).refine((list) => new Set(list).size === list.length, "no duplicates").optional(),
+  ordering: external_exports.enum(["tab", "origin", "relay"]).optional(),
   callTimeoutMs: positive.optional(),
   maxResultChars: positive.optional(),
   extras: external_exports.object({
@@ -21663,7 +21665,7 @@ function registerAttachFile(server, link, setup, config2) {
       const properties = tool.inputSchema?.properties;
       if (!properties?.files) throw new Error(`${tool.name} is not a file input.`);
       const files = await readUploads(paths, setup);
-      return link.call(tool.name, { files, ...index === void 0 ? {} : { index } }, extra.signal, tab2);
+      return link.call(tool.name, { files, ...index === void 0 ? {} : { index } }, extra.signal, tab2, { ordered: true });
     })
   );
 }
@@ -25999,8 +26001,8 @@ function withoutFileSource(value, depth = 0) {
   const entries = Object.entries(value).filter(([key]) => !(key === "source" && "base64" in value));
   return Object.fromEntries(entries.map(([key, item]) => [key, withoutFileSource(item, depth + 1)]));
 }
-function forward(link, name, toolInput, signal, tabId) {
-  return link.call(name, withoutFileSource(toolInput ?? {}), signal, tabId);
+function forward(link, name, toolInput, signal, tabId, options) {
+  return link.call(name, withoutFileSource(toolInput ?? {}), signal, tabId, options);
 }
 function searchable(link, tabId) {
   const { tabs } = link.status();
@@ -26084,7 +26086,7 @@ function registerMetaTools(server, link, config2) {
       const tabId = pinTab(link, tab2);
       const tool = findTool(link, name, tabId);
       if (tool.annotations?.readOnlyHint !== true) throw new Error(`${tool.name} is not read-only. Use call.`);
-      return forward(link, tool.name, toolInput, extra.signal, tabId);
+      return forward(link, tool.name, toolInput, extra.signal, tabId, {});
     })
   );
   server.registerTool(
@@ -26096,7 +26098,7 @@ function registerMetaTools(server, link, config2) {
     },
     ({ name, input: toolInput, tab: tab2 }, extra) => respond(max, async () => {
       const tabId = pinTab(link, tab2);
-      return forward(link, findTool(link, name, tabId).name, toolInput, extra.signal, tabId);
+      return forward(link, findTool(link, name, tabId).name, toolInput, extra.signal, tabId, { ordered: true });
     })
   );
 }
@@ -26127,7 +26129,10 @@ var MAX_TOOLS = 5e3;
 var MAX_TABS = 20;
 var MAX_PAYLOAD = 20 * 1024 * 1024;
 var TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
+var MAX_QUEUED = 20;
 var UNKNOWN_OUTCOME = "The action may have run. Check the result in the page before trying again.";
+var UnknownOutcomeError = class extends Error {
+};
 var TabLink = class {
   auth = createAuth("proof", "websocket", { onRevoke: (principal) => this.dropPrincipal(principal) });
   /** The pairing code and the relay's side of the handshake. */
@@ -26138,6 +26143,8 @@ var TabLink = class {
   port = null;
   connected = /* @__PURE__ */ new Map();
   pending = /* @__PURE__ */ new Map();
+  /** Only lanes that have a call running or waiting. A lane is dropped when it goes idle, so this doesn't grow. */
+  lanes = /* @__PURE__ */ new Map();
   config;
   constructor(config2) {
     this.config = config2;
@@ -26265,11 +26272,26 @@ var TabLink = class {
   }
   dropTab(tab2, reason) {
     this.connected.delete(tab2.id);
+    for (const lane of this.lanes.values()) {
+      lane.queue = lane.queue.filter((queued) => {
+        if (queued.tab !== tab2) return true;
+        queued.refuse(`${reason} The call was not sent, so it did not run.`);
+        return false;
+      });
+    }
     for (const [id, waiting] of this.pending) {
       if (waiting.tab !== tab2) continue;
       this.settle(id);
-      waiting.reject(new Error(`${reason} ${UNKNOWN_OUTCOME}`));
+      waiting.reject(new UnknownOutcomeError(`${reason} ${UNKNOWN_OUTCOME}`));
     }
+  }
+  refuseQueued(lane, reason) {
+    for (const queued of lane.queue.splice(0)) queued.refuse(reason);
+  }
+  /** Which calls wait for each other. */
+  laneKey(tab2) {
+    if (this.config.ordering === "relay") return "relay";
+    return this.config.ordering === "origin" ? `origin:${tab2.origin}` : `tab:${tab2.id}`;
   }
   settle(id) {
     const waiting = this.pending.get(id);
@@ -26324,7 +26346,12 @@ var TabLink = class {
   }
   /** What the relay is holding, for tests that check nothing is left behind after tabs leave. */
   stats() {
-    return { tabs: this.connected.size, pending: this.pending.size };
+    return {
+      tabs: this.connected.size,
+      pending: this.pending.size,
+      queued: [...this.lanes.values()].reduce((sum, lane) => sum + lane.queue.length, 0),
+      lanes: this.lanes.size
+    };
   }
   /** A tab's tools, `null` when no tab is connected. `tab` is needed when several are. */
   tools(tab2) {
@@ -26336,19 +26363,68 @@ var TabLink = class {
    * @param name - tool name
    * @param input - tool input
    * @param signal - aborts the call
-   * @param tabId - which tab, needed when several are connected
+   * @param tabRef - which tab (id or label), needed when several are connected
+   * @param options - `ordered` to queue behind earlier ordered calls on the same tab
    */
-  async call(name, input2, signal, tabId) {
-    const tab2 = this.select(tabId);
+  async call(name, input2, signal, tabRef, options = {}) {
+    const tab2 = this.select(tabRef);
     if (!tab2.tools.has(name)) throw new Error(`The page has no tool named ${name} right now.`);
     if (signal?.aborted) throw new Error("The call was cancelled.");
+    return options.ordered ? this.enqueue(tab2, name, input2, signal) : this.dispatch(tab2, name, input2, signal);
+  }
+  /** Runs the call now when nothing is ahead of it in its lane, otherwise after the calls ahead have ended. */
+  enqueue(tab2, name, input2, signal) {
+    const key = this.laneKey(tab2);
+    const lane = this.lanes.get(key) ?? { busy: false, queue: [] };
+    return new Promise((resolve5, reject) => {
+      const run = () => {
+        lane.busy = true;
+        this.lanes.set(key, lane);
+        const sent = tab2.tools.has(name) ? this.dispatch(tab2, name, input2, signal) : Promise.reject(new Error(`The page has no tool named ${name} right now.`));
+        void sent.then(resolve5, reject).finally(() => this.advance(key, lane, sent));
+      };
+      if (!lane.busy) return run();
+      if (lane.queue.length >= MAX_QUEUED) return reject(new Error(`${MAX_QUEUED} calls are already waiting. Let them finish first.`));
+      const onAbort = () => {
+        lane.queue.splice(lane.queue.indexOf(queued), 1);
+        reject(new Error("The call was cancelled before it was sent, so it did not run."));
+      };
+      const queued = {
+        tab: tab2,
+        start: () => {
+          signal?.removeEventListener("abort", onAbort);
+          run();
+        },
+        refuse: (reason) => {
+          signal?.removeEventListener("abort", onAbort);
+          reject(new Error(reason));
+        }
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      lane.queue.push(queued);
+    });
+  }
+  /**
+   * The call that held the lane has ended. Start the next one, unless it left its outcome unknown.
+   * The lane stays busy until the next call is chosen, or a new call could jump the queue.
+   */
+  async advance(key, lane, ended) {
+    const unknown2 = await ended.then(() => false, (error2) => error2 instanceof UnknownOutcomeError);
+    if (unknown2) this.refuseQueued(lane, "An earlier call ended without a known result, so this call was not sent. Check the page, then try again.");
+    const next = lane.queue.shift();
+    if (next) return next.start();
+    lane.busy = false;
+    if (this.lanes.get(key) === lane) this.lanes.delete(key);
+  }
+  /** Sends one call to the tab and waits for its answer. The time limit starts here, not when the call was queued. */
+  dispatch(tab2, name, input2, signal) {
     const id = randomUUID();
     return new Promise((resolve5, reject) => {
       const cancel = (reason) => {
         if (!this.pending.has(id)) return;
         this.settle(id);
         this.send(tab2.socket, { type: "cancel", id });
-        reject(new Error(`${reason} ${UNKNOWN_OUTCOME}`));
+        reject(new UnknownOutcomeError(`${reason} ${UNKNOWN_OUTCOME}`));
       };
       const timeout = this.config.callTimeoutMs;
       const expiresAt = Date.now() + timeout;
@@ -26368,7 +26444,7 @@ var TabLink = class {
   /** What custom tools in the config get. */
   api() {
     return {
-      call: (name, input2 = {}, signal, tab2) => this.call(name, input2, signal, tab2),
+      call: (name, input2 = {}, signal, tab2, options) => this.call(name, input2, signal, tab2, options),
       tools: (tab2) => this.tools(tab2),
       status: () => this.status()
     };

@@ -9,7 +9,7 @@ import { z } from "zod";
 import type { ResolvedConfig } from "../config/types.ts";
 import { copyToClipboard } from "../extras/clipboard.ts";
 import { connectedTools, findTool, pinTab, respond } from "./helpers.ts";
-import type { TabLink } from "./tabLink.ts";
+import type { CallOptions, TabLink } from "./tabLink.ts";
 
 /** Names custom tools can't take. */
 export const RESERVED_TOOL_NAMES: readonly string[] = ["status", "copy_connection", "search", "describe", "read", "call", "attach_file"];
@@ -37,8 +37,8 @@ function withoutFileSource(value: unknown, depth = 0): unknown {
 }
 
 /** Every agent-to-tab call made by `read` and `call` goes through here, so no path can forget the cleanup. `attach_file` is the only writer of `source`. */
-function forward(link: TabLink, name: string, toolInput: Record<string, unknown> | undefined, signal: AbortSignal, tabId?: string): Promise<unknown> {
-    return link.call(name, withoutFileSource(toolInput ?? {}) as Record<string, unknown>, signal, tabId);
+function forward(link: TabLink, name: string, toolInput: Record<string, unknown> | undefined, signal: AbortSignal, tabId: string | undefined, options: CallOptions): Promise<unknown> {
+    return link.call(name, withoutFileSource(toolInput ?? {}) as Record<string, unknown>, signal, tabId, options);
 }
 
 /** Tools to search: the named tab's, or every tab's. Each is marked with its tab when several are connected. */
@@ -135,7 +135,7 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
             const tabId = pinTab(link, tab);
             const tool = findTool(link, name, tabId);
             if (tool.annotations?.readOnlyHint !== true) throw new Error(`${tool.name} is not read-only. Use call.`);
-            return forward(link, tool.name, toolInput, extra.signal, tabId);
+            return forward(link, tool.name, toolInput, extra.signal, tabId, {});
         }),
     );
 
@@ -148,7 +148,7 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
         },
         ({ name, input: toolInput, tab }, extra) => respond(max, async () => {
             const tabId = pinTab(link, tab);
-            return forward(link, findTool(link, name, tabId).name, toolInput, extra.signal, tabId);
+            return forward(link, findTool(link, name, tabId).name, toolInput, extra.signal, tabId, { ordered: true });
         }),
     );
 }

@@ -60,3 +60,17 @@ The wire protocol is unchanged. `packages/server/src/auth/transports/ws.ts` hold
 ## Signatures are separate
 
 Verifying a **signed tool list** (planned, see the [roadmap](roadmap.md)) asks a different question: not "who is calling" but "is this data what its owner published". So it will be its own interface, an `Attestor`, **not** a member of the auth factory. It will return the same `Result` and `Failure` shapes (`{ ok: true, ... } | { ok: false, failure: { code, reason } }`) so the two look alike without being forced into one factory.
+
+## Calls and ordering
+
+`call` and `attach_file` are **ordered**: a call waits for the earlier ordered calls in its lane and runs when they have ended. `read` is not, it is sent at once. A lane is one tab (`ordering: tab`, the default), one origin, or the whole relay.
+
+- The time limit starts when the call is sent to the page, not when it was queued, so waiting does not use it up. (The approval check works the same way: `expiresAt` is set when the call is sent.)
+- A call that ends with its result **known** (an answer, or an error the tool reported) lets the next one run.
+- A call that **may have run** (timeout, cancel, the tab left) stops the calls behind it in the lane. They are refused with "this call was not sent". Running on could repeat or reorder an action that has already happened.
+- A call cancelled while it waits is never sent, and its caller is told it did not run. A tab that leaves takes the calls that were waiting for it.
+- At most 20 calls wait in a lane. The next one is refused.
+- A lane exists only while it has a call running or waiting, so idle relays hold none.
+
+Nothing orders calls across lanes, and nothing undoes a call when a later one fails.
+

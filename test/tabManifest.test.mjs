@@ -143,7 +143,7 @@ describe("tab manifest", () => {
     });
 
     it("an id settled from a label keeps meaning the same page, even after another page takes the label", async () => {
-        const link = new TabLink({ origins: [ORIGIN], port: PORT + 35, portRange: 5, kinds: undefined, callTimeoutMs: 2_000, source: null, notice: null });
+        const link = new TabLink({ origins: [ORIGIN], port: PORT + 35, portRange: 5, kinds: undefined, ordering: "tab", callTimeoutMs: 2_000, source: null, notice: null });
         assert.equal(await link.start(), true);
         const { connection } = link.status();
         try {
