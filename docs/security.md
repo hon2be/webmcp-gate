@@ -211,3 +211,37 @@ and invalidates approvals tied to that connection.
 Test both directions, unauthorized request types, duplicate delivery, and a
 recipient that disconnects before approval. Verify that a completion event can
 reach B while the referenced artifact still requires its own read grant.
+
+### Cross-tab wire contract
+
+Negotiate support before accepting version 1 cross-tab messages. Use a closed
+tagged union and a separate runtime JSON schema per variant. TypeScript types
+describe the wire shape. Runtime validators enforce it.
+
+```ts
+type CrossTabMessage =
+  | { v: 1; type: "task.request"; grantId: string; requestId: string;
+      capability: string; input: JsonValue }
+  | { v: 1; type: "task.status"; requestId: string;
+      status: "accepted" | "declined" | "completed" | "failed" }
+  | { v: 1; type: "artifact.ready"; grantId: string; shareId: string;
+      version: number }
+  | { v: 1; type: "artifact.read"; shareId: string; version: number };
+```
+
+- Reject unsupported versions, unknown types, missing required fields, and
+  extra fields at every nesting level before dispatch. Each registered
+  capability and artifact type must declare a closed schema for its payload.
+  Reject arbitrary object maps and unrestricted pass-through fields. Validate
+  enum values, lengths, depth, total message size, and schema versions.
+- Resolve sender from the authenticated socket. Resolve recipient, allowed
+  message types, capability and schema version, and expiry from the relay's
+  grant or request record. Reject spoofed routing fields and mismatched,
+  expired, or revoked grants. Status reports go only to the original requester.
+- Reconstruct outbound frames from validated fields rather than forwarding
+  inbound JSON. Validate artifacts on write and read. Completion status
+  carries no result payload. Transfer outputs only through the separately
+  authorized artifact channel. Log metadata rather than payloads.
+- Test unknown fields at the envelope and nested payload levels, unknown types
+  and versions, expired or mismatched grants, forged sender and recipient
+  fields, and rejected messages with zero delivery or tool side effects.
