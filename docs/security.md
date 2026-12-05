@@ -81,7 +81,8 @@ without transport encryption after the handshake.
 
 Add an opt-in `wss://` mode for installations that need confidentiality and
 integrity for tool traffic on the loopback interface. Keep the localhost bind,
-Origin allowlist, mutual HMAC pairing, and per-call approval checks.
+Origin allowlist and per-call approval checks. Use separate tab credentials
+for the WSS mode.
 
 - Have the relay load a per-installation server certificate and private key.
   The certificate must cover the exact address used by the tab, including an
@@ -96,24 +97,32 @@ Origin allowlist, mutual HMAC pairing, and per-call approval checks.
   and an invalid pairing code is rejected after TLS negotiation. Verify that
   a loopback capture does not expose tool arguments or results as plaintext.
 
-### Server identity and multiple tabs
+### Server identity and per-tab authentication
 
-Generate one server certificate and private key per relay installation. The
-relay can present that same certificate to all tabs. Browser JavaScript does
-not generate or install a client certificate for this mode. The browser and
-relay handle TLS key agreement and derive separate traffic keys for each
-connection, including when several tabs connect to the same relay.
+Generate one TLS server certificate and private key per relay installation.
+The browser verifies that certificate and negotiates separate TLS traffic keys
+for every connection. The browser WebSocket API does not select a TLS client
+certificate per tab, so authenticate each tab with an application-level key pair.
 
-Authenticate each tab with the existing Origin check and HMAC handshake.
-Each connection uses fresh handshake nonces. The current pairing code is
-shared within the relay session, so this establishes code possession and
-does not provide a separate long-lived identity for each tab. Use the relay's
-per-connection tab ID to route calls and match approvals and results to the
-target tab. Disconnecting one tab must not affect another tab's connection.
+- Generate a fresh signing key pair in each tab using Web Crypto. Keep the
+  non-extractable private key in memory and do not share it through storage
+  or messaging. Send only the public key to the relay.
+- Issue a short-lived, single-use pairing authorization for the intended
+  Origin and tab public key. Have the approval flow confirm the key fingerprint
+  over a trusted path. Verify Origin and proof of private-key possession before
+  atomically consuming the authorization and registering that public key.
+- For each connection, require the tab to sign a fresh relay challenge bound
+  to the connection, Origin, and protocol purpose. Verify it with the approved
+  public key before accepting tool registrations. Bind permissions, approvals,
+  and results to the authenticated connection and tab ID. Expire the tab's
+  authorization when it disconnects and require fresh approval after reload.
+- Test simultaneous tabs from different origins and two tabs from the same
+  Origin. Confirm that another tab cannot use the first tab's approval,
+  public key alone, or an earlier signature. Test isolation of tool calls
+  and results and confirm that closing one tab leaves the other connected.
 
-Include a test with two authorized tabs connected at once. Check that a call,
-approval, and result stay associated with the intended tab, and that the
-remaining tab can still run a call after the other disconnects.
+This design isolates independently authorized connections. Script execution
+inside an authorized tab can still act with that tab's privileges.
 
 TLS protects traffic between the tab and relay. Access to the endpoints,
 clipboard, or secrets held by either process remains subject to OS permissions.
