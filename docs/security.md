@@ -72,3 +72,31 @@ The rate of 10 billion per second is a round figure for a fast GPU. It is my est
 - The `attach_file` secret checks match patterns and can miss. An agent that can read files itself can still pass content through `call`. The page's approval dialog is the last check, so show the whole path there.
 - **A race inside the folder.** A file is checked by its real path and then opened. `O_NOFOLLOW` only covers the last name, so a folder in the middle of the path could be swapped for a link between the check and the open. After opening, the relay resolves the path again and compares the open file with what the path names now (same device and inode), before and after reading, and refuses the file if they differ. That covers a swap that stays in place and one that is put back right after the open, because the open file is then the outside one while the path names the inside one. Both cases are tested. Node has no `openat`, so this is a check after the fact, not a way to open without following links. What the inode check cannot see is a hard link: a file inside the folder that is another name for a file outside it. The relay refuses any file with more than one hard link. A program that can write inside your folder can still cause other trouble, so `dir` should be a dedicated folder that only you can write to.
 - If no answer comes in time, whether the action ran is unknown. The agent is told to check the result before retrying.
+
+## Proposal for TLS on the loopback connection
+
+The existing loopback WebSocket uses `ws://`. The mutual HMAC handshake
+authenticates possession of the pairing code. Tool arguments and results travel
+without transport encryption after the handshake.
+
+Add an opt-in `wss://` mode for installations that need confidentiality and
+integrity for tool traffic on the loopback interface. Keep the localhost bind,
+Origin allowlist, mutual HMAC pairing, and per-call approval checks.
+
+- Have the relay load a per-installation server certificate and private key.
+  The certificate must cover the exact address used by the tab, including an
+  IP address SAN when connecting to `127.0.0.1`.
+- Document how users explicitly establish browser trust in their local
+  certificate or issuing CA. Keep private keys local and protect them with
+  appropriate OS permissions.
+- When TLS is configured, fail closed on certificate and handshake errors.
+  Avoid automatic fallback to `ws://`.
+- Verify that a trusted certificate and valid pairing code permit a tool call,
+  an untrusted or mismatched certificate stops the connection before pairing,
+  and an invalid pairing code is rejected after TLS negotiation. Verify that
+  a loopback capture does not expose tool arguments or results as plaintext.
+
+TLS protects traffic between the tab and relay. Access to the endpoints,
+clipboard, or secrets held by either process remains subject to OS permissions.
+PKCE applies to OAuth authorization-code exchange, which this connection
+does not perform.
