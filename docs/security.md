@@ -162,3 +162,28 @@ does not perform.
 - [ ] Test expired and used codes, simultaneous pairing attempts from two tabs with the same Origin, cross-tab signatures, and late renewal or approval. Confirm other tabs keep working when one disconnects.
 
 The first successful pairing wins. A code exposed before use may be redeemed by another allowed tab, so handle the string as a secret until it is consumed.
+
+## Scoped artifact sharing between tabs
+
+Allow a tab to explicitly publish a typed artifact, such as draft text or a
+structured object, for a specific authenticated destination tab. Route the
+transfer through the relay and require both tabs to opt into the relevant
+export or import capability. The destination can read the approved snapshot
+and use it as input to its own tools, under its existing tool permissions.
+
+- [ ] Bind the grant to source and destination connection IDs, their Origins,
+  the artifact version, and a read operation. Sharing is off by default,
+  including for tabs on the same Origin. Cross-Origin sharing requires explicit
+  approval that shows both Origins and a preview of the fields being shared.
+- [ ] Validate the artifact schema and size at export and import. Only pass
+  fields declared by the export capability. Exclude authentication material,
+  browser storage, and implicit access to the source tab or its tool registry.
+  Treat shared text as data. A share must not execute any destination tool.
+- [ ] Keep artifacts in relay memory with a bounded lifetime. Expire the grant
+  at the earliest of its own deadline, revocation, or either connection ending.
+  Revoke on logout or account change when the integration reports it. A fresh
+  connection with the same label does not inherit grants. Revocation prevents
+  future reads and cannot recall data already delivered.
+- [ ] Test A-to-B transfer, rejection of a read by C, reconnect without inherited
+  access, cross-Origin refusal without approval, and expiration or revocation
+  before delivery. Treat later revisions as separate snapshots requiring a grant.
