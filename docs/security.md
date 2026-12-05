@@ -151,3 +151,97 @@ TLS protects traffic between the tab and relay. Access to the endpoints,
 clipboard, or secrets held by either process remains subject to OS permissions.
 PKCE applies to OAuth authorization-code exchange, which this connection
 does not perform.
+
+## One-time tab pairing implementation checklist
+
+- [ ] Keep the paste-to-connect flow. On explicit request, issue a fresh, high-entropy pairing string valid for five minutes. Keep it out of agent responses and logs.
+- [ ] Connect over verified WSS and check the browser Origin. Generate a signing key pair in the selected tab and keep the private key in tab memory.
+- [ ] Bind the pairing proof to the tab public key, Origin, and fresh handshake nonces. Verify both possession of the pairing secret and a signature from the tab key before granting access.
+- [ ] Consume the pairing authorization and register the tab key and connection atomically. Only one connection may succeed per code. Route tool calls, approvals, and results to that authenticated connection.
+- [ ] Grant access for one hour by default. Before expiry, verify a signed, single-use renewal challenge with the registered public key. Cap access at four hours from initial approval. Require fresh pairing after expiry or disconnect.
+- [ ] Test expired and used codes, simultaneous pairing attempts from two tabs with the same Origin, cross-tab signatures, and late renewal or approval. Confirm other tabs keep working when one disconnects.
+
+The first successful pairing wins. A code exposed before use may be redeemed by another allowed tab, so handle the string as a secret until it is consumed.
+
+## Scoped artifact sharing between tabs
+
+Allow a tab to explicitly publish a typed artifact, such as draft text or a
+structured object, for a specific authenticated destination tab. Route the
+transfer through the relay and require both tabs to opt into the relevant
+export or import capability. The destination can read the approved snapshot
+and use it as input to its own tools, under its existing tool permissions.
+
+- [ ] Bind the grant to source and destination connection IDs, their Origins,
+  the artifact version, and a read operation. Sharing is off by default,
+  including for tabs on the same Origin. Cross-Origin sharing requires explicit
+  approval that shows both Origins and a preview of the fields being shared.
+- [ ] Validate the artifact schema and size at export and import. Only pass
+  fields declared by the export capability. Exclude authentication material,
+  browser storage, and implicit access to the source tab or its tool registry.
+  Treat shared text as data. A share must not execute any destination tool.
+- [ ] Keep artifacts in relay memory with a bounded lifetime. Expire the grant
+  at the earliest of its own deadline, revocation, or either connection ending.
+  Revoke on logout or account change when the integration reports it. A fresh
+  connection with the same label does not inherit grants. Revocation prevents
+  future reads and cannot recall data already delivered.
+- [ ] Test A-to-B transfer, rejection of a read by C, reconnect without inherited
+  access, cross-Origin refusal without approval, and expiration or revocation
+  before delivery. Treat later revisions as separate snapshots requiring a grant.
+
+### Completion events and task requests
+
+Use the relay to route typed events and requests between authenticated tabs.
+Approve each direction and capability separately. A workflow may grant both
+A-to-B and B-to-A when the user approves both directions. Default to no access.
+
+| Proposed message | Purpose |
+|---|---|
+| `task.request` | Request a named capability declared by the destination tab. Include a request ID, schema-validated input, and an expiry. The relay supplies the authenticated sender identity. |
+| `task.status` | Report accepted, declined, completed, or failed for that request ID. Only the assigned destination can report its status. |
+| `artifact.ready` | Notify an authorized recipient that a versioned artifact is ready. Include a share reference and use the existing artifact permission check to read it. |
+
+A request is pending until the receiving tab accepts it under its own policy.
+An event alone cannot invoke a tool. Recheck the receiving tab's tool permission
+and any required user approval before execution. Never expand permissions or
+forward a request to another tab implicitly. Preserve request correlation,
+deduplicate repeat submissions, bound queues and request chains, and reject
+expired or revoked requests. Disconnecting either tab cancels pending delivery
+and invalidates approvals tied to that connection.
+
+Test both directions, unauthorized request types, duplicate delivery, and a
+recipient that disconnects before approval. Verify that a completion event can
+reach B while the referenced artifact still requires its own read grant.
+
+### Cross-tab wire contract
+
+Negotiate support before accepting version 1 cross-tab messages. Use a closed
+tagged union and a separate runtime JSON schema per variant. TypeScript types
+describe the wire shape. Runtime validators enforce it.
+
+```ts
+type CrossTabMessage =
+  | { v: 1; type: "task.request"; grantId: string; requestId: string;
+      capability: string; input: JsonValue }
+  | { v: 1; type: "task.status"; requestId: string;
+      status: "accepted" | "declined" | "completed" | "failed" }
+  | { v: 1; type: "artifact.ready"; grantId: string; shareId: string;
+      version: number }
+  | { v: 1; type: "artifact.read"; shareId: string; version: number };
+```
+
+- Reject unsupported versions, unknown types, missing required fields, and
+  extra fields at every nesting level before dispatch. Each registered
+  capability and artifact type must declare a closed schema for its payload.
+  Reject arbitrary object maps and unrestricted pass-through fields. Validate
+  enum values, lengths, depth, total message size, and schema versions.
+- Resolve sender from the authenticated socket. Resolve recipient, allowed
+  message types, capability and schema version, and expiry from the relay's
+  grant or request record. Reject spoofed routing fields and mismatched,
+  expired, or revoked grants. Status reports go only to the original requester.
+- Reconstruct outbound frames from validated fields rather than forwarding
+  inbound JSON. Validate artifacts on write and read. Completion status
+  carries no result payload. Transfer outputs only through the separately
+  authorized artifact channel. Log metadata rather than payloads.
+- Test unknown fields at the envelope and nested payload levels, unknown types
+  and versions, expired or mismatched grants, forged sender and recipient
+  fields, and rejected messages with zero delivery or tool side effects.
