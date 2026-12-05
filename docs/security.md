@@ -187,3 +187,27 @@ and use it as input to its own tools, under its existing tool permissions.
 - [ ] Test A-to-B transfer, rejection of a read by C, reconnect without inherited
   access, cross-Origin refusal without approval, and expiration or revocation
   before delivery. Treat later revisions as separate snapshots requiring a grant.
+
+### Completion events and task requests
+
+Use the relay to route typed events and requests between authenticated tabs.
+Approve each direction and capability separately. A workflow may grant both
+A-to-B and B-to-A when the user approves both directions. Default to no access.
+
+| Proposed message | Purpose |
+|---|---|
+| `task.request` | Request a named capability declared by the destination tab. Include a request ID, schema-validated input, and an expiry. The relay supplies the authenticated sender identity. |
+| `task.status` | Report accepted, declined, completed, or failed for that request ID. Only the assigned destination can report its status. |
+| `artifact.ready` | Notify an authorized recipient that a versioned artifact is ready. Include a share reference and use the existing artifact permission check to read it. |
+
+A request is pending until the receiving tab accepts it under its own policy.
+An event alone cannot invoke a tool. Recheck the receiving tab's tool permission
+and any required user approval before execution. Never expand permissions or
+forward a request to another tab implicitly. Preserve request correlation,
+deduplicate repeat submissions, bound queues and request chains, and reject
+expired or revoked requests. Disconnecting either tab cancels pending delivery
+and invalidates approvals tied to that connection.
+
+Test both directions, unauthorized request types, duplicate delivery, and a
+recipient that disconnects before approval. Verify that a completion event can
+reach B while the referenced artifact still requires its own read grant.
