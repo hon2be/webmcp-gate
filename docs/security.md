@@ -151,3 +151,14 @@ TLS protects traffic between the tab and relay. Access to the endpoints,
 clipboard, or secrets held by either process remains subject to OS permissions.
 PKCE applies to OAuth authorization-code exchange, which this connection
 does not perform.
+
+## One-time tab pairing implementation checklist
+
+- [ ] Keep the paste-to-connect flow. On explicit request, issue a fresh, high-entropy pairing string valid for five minutes. Keep it out of agent responses and logs.
+- [ ] Connect over verified WSS and check the browser Origin. Generate a signing key pair in the selected tab and keep the private key in tab memory.
+- [ ] Bind the pairing proof to the tab public key, Origin, and fresh handshake nonces. Verify both possession of the pairing secret and a signature from the tab key before granting access.
+- [ ] Consume the pairing authorization and register the tab key and connection atomically. Only one connection may succeed per code. Route tool calls, approvals, and results to that authenticated connection.
+- [ ] Grant access for one hour by default. Before expiry, verify a signed, single-use renewal challenge with the registered public key. Cap access at four hours from initial approval. Require fresh pairing after expiry or disconnect.
+- [ ] Test expired and used codes, simultaneous pairing attempts from two tabs with the same Origin, cross-tab signatures, and late renewal or approval. Confirm other tabs keep working when one disconnects.
+
+The first successful pairing wins. A code exposed before use may be redeemed by another allowed tab, so handle the string as a secret until it is consumed.
