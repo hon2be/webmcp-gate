@@ -124,6 +124,25 @@ certificate per tab, so authenticate each tab with an application-level key pair
 This design isolates independently authorized connections. Script execution
 inside an authorized tab can still act with that tab's privileges.
 
+### Expiry and re-pairing
+
+- A one-time pairing authorization expires after five minutes by default.
+  Successful authentication consumes it. Expired or consumed authorizations
+  cannot be renewed. A new user approval issues a fresh authorization.
+- The relay sets an absolute expiry for each authenticated tab connection.
+  Default to one hour and allow the relay operator to configure the lifetime.
+  Heartbeats check liveness and do not extend authorization. The relay must
+  enforce the deadline when handling requests, including after user approval,
+  and close the socket at expiry.
+- On expiry or explicit disconnect, revoke that tab's authorization, reject
+  pending approvals, and cancel in-flight calls where possible. Cancellation
+  cannot undo actions that already executed. The tab discards its key and
+  must generate a new key pair and get a new user approval before reconnecting.
+- The authenticated connection serves the role of a short-lived access grant.
+  This flow issues neither a bearer access token nor a refresh token. Test
+  expired pairing, an approval that arrives after session expiry, and
+  re-pairing without restoring any old pending calls.
+
 TLS protects traffic between the tab and relay. Access to the endpoints,
 clipboard, or secrets held by either process remains subject to OS permissions.
 PKCE applies to OAuth authorization-code exchange, which this connection
