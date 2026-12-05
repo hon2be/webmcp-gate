@@ -96,6 +96,25 @@ Origin allowlist, mutual HMAC pairing, and per-call approval checks.
   and an invalid pairing code is rejected after TLS negotiation. Verify that
   a loopback capture does not expose tool arguments or results as plaintext.
 
+### Server identity and multiple tabs
+
+Generate one server certificate and private key per relay installation. The
+relay can present that same certificate to all tabs. Browser JavaScript does
+not generate or install a client certificate for this mode. The browser and
+relay handle TLS key agreement and derive separate traffic keys for each
+connection, including when several tabs connect to the same relay.
+
+Authenticate each tab with the existing Origin check and HMAC handshake.
+Each connection uses fresh handshake nonces. The current pairing code is
+shared within the relay session, so this establishes code possession and
+does not provide a separate long-lived identity for each tab. Use the relay's
+per-connection tab ID to route calls and match approvals and results to the
+target tab. Disconnecting one tab must not affect another tab's connection.
+
+Include a test with two authorized tabs connected at once. Check that a call,
+approval, and result stay associated with the intended tab, and that the
+remaining tab can still run a call after the other disconnects.
+
 TLS protects traffic between the tab and relay. Access to the endpoints,
 clipboard, or secrets held by either process remains subject to OS permissions.
 PKCE applies to OAuth authorization-code exchange, which this connection
