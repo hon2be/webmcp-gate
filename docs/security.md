@@ -124,24 +124,28 @@ certificate per tab, so authenticate each tab with an application-level key pair
 This design isolates independently authorized connections. Script execution
 inside an authorized tab can still act with that tab's privileges.
 
-### Expiry and re-pairing
+### Expiry and renewal
 
 - A one-time pairing authorization expires after five minutes by default.
-  Successful authentication consumes it. Expired or consumed authorizations
-  cannot be renewed. A new user approval issues a fresh authorization.
-- The relay sets an absolute expiry for each authenticated tab connection.
-  Default to one hour and allow the relay operator to configure the lifetime.
-  Heartbeats check liveness and do not extend authorization. The relay must
-  enforce the deadline when handling requests, including after user approval,
-  and close the socket at expiry.
-- On expiry or explicit disconnect, revoke that tab's authorization, reject
-  pending approvals, and cancel in-flight calls where possible. Cancellation
-  cannot undo actions that already executed. The tab discards its key and
-  must generate a new key pair and get a new user approval before reconnecting.
-- The authenticated connection serves the role of a short-lived access grant.
-  This flow issues neither a bearer access token nor a refresh token. Test
-  expired pairing, an approval that arrives after session expiry, and
-  re-pairing without restoring any old pending calls.
+  Successful authentication consumes it. Re-pairing requires user approval.
+- An authenticated tab can call tools for one hour by default. The relay
+  enforces a hard deadline four hours after initial user approval, regardless
+  of renewals or configuration. Heartbeats only check liveness.
+- Before expiry, an approved tab may request renewal on its authenticated WSS
+  connection. The relay issues a fresh, short-lived, single-use challenge
+  bound to that connection, its Origin, and the renewal purpose. The tab signs
+  it with its existing private key. The relay verifies the signature with the
+  public key registered at pairing and atomically consumes the challenge.
+  The renewed expiry is the earlier of one configured access interval from
+  successful renewal and the original four-hour deadline. Renewal preserves
+  the existing permissions and issues no bearer refresh token.
+- At expiry or disconnect, revoke that tab’s authorization, reject pending
+  approvals, cancel in-flight work where possible, and close the socket.
+  Reconnection requires a new key pair and user approval. Cancellation cannot
+  undo work already executed.
+- Test valid renewal, rejected replay and cross-tab signatures, renewal racing
+  expiry or disconnect, and enforcement of the four-hour cap. Check expiry
+  again when executing an approved call.
 
 TLS protects traffic between the tab and relay. Access to the endpoints,
 clipboard, or secrets held by either process remains subject to OS permissions.
