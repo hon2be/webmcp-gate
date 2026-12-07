@@ -15,10 +15,9 @@ const start = async (port) => {
 describe("a tab leaving", () => {
     it("leaves nothing behind, and frees its label, over many joins and leaves", async () => {
         const link = await start(PORT);
-        const { connection } = link.status();
         const ids = new Set();
         for (let round = 0; round < 25; round += 1) {
-            const tab = openTab(connection, ORIGIN, { kind: "editor", label: "main" });
+            const tab = openTab(link.status().connection, ORIGIN, { kind: "editor", label: "main" });
             await tab.host.registerTool(tabTool("demo.who", async () => ({ ok: true, result: round }), true));
             await until(() => link.status().tabs.some((item) => item.toolCount === 1));
             const [seen] = link.status().tabs;

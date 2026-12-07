@@ -21230,8 +21230,9 @@ var CLOSE = {
 var TAB_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 var proofText = (side, first, second) => `${side}:${first}:${second}`;
 var tabKeyProofText = (origin2, relayNonce, tabNonce, publicKey) => JSON.stringify(["webmcp-gate/tab-pairing", PROTOCOL_VERSION, origin2, relayNonce, tabNonce, publicKey]);
-var formatConnection = (port, code) => `wgate${PROTOCOL_VERSION}.${port}.${code}`;
-var CONNECTION = new RegExp(`^wgate${PROTOCOL_VERSION}\\.(\\d{2,5})\\.([0-9A-Z]{5}(?:-[0-9A-Z]{5}){3})$`);
+var renewalText = (origin2, nonce) => JSON.stringify(["webmcp-gate/renew", PROTOCOL_VERSION, origin2, nonce]);
+var formatConnection = (port, code, tls = false) => `wgate${tls ? "s" : ""}${PROTOCOL_VERSION}.${port}.${code}`;
+var CONNECTION = new RegExp(`^wgate(s?)${PROTOCOL_VERSION}\\.(\\d{2,5})\\.([0-9A-Z]{5}(?:-[0-9A-Z]{5}){3})$`);
 
 // src/config/defaults.ts
 var DEFAULT_ORIGINS = ["http://localhost:3000", "http://localhost:5173"];
@@ -21422,11 +21423,17 @@ function withEnv(config2, env) {
   const valid = [...new Set(parsed.filter((item) => item !== null))];
   const dropped = given.filter((_, index) => parsed[index] === null);
   const warning = dropped.length ? `WEBMCP_GATE_ORIGINS has invalid entries that were ignored: ${dropped.join(", ")} (use http(s)://host[:port], no wildcards).` : null;
+  const certPath = env.WEBMCP_GATE_TLS_CERT;
+  const keyPath = env.WEBMCP_GATE_TLS_KEY;
+  if ((certPath !== void 0 || keyPath !== void 0) && (!certPath || !keyPath)) {
+    throw new Error("Set both WEBMCP_GATE_TLS_CERT and WEBMCP_GATE_TLS_KEY.");
+  }
   return {
     ...config2,
+    tls: certPath && keyPath ? { certPath, keyPath } : void 0,
     origins: valid.length ? valid : config2.origins,
     notice: [config2.notice, warning].filter(Boolean).join(" ") || null,
-    requireTabApproval: config2.requireTabApproval || env.WEBMCP_GATE_REQUIRE_TAB_APPROVAL === "1",
+    requireTabApproval: Boolean(certPath) || config2.requireTabApproval || env.WEBMCP_GATE_REQUIRE_TAB_APPROVAL === "1",
     port: number3(env.WEBMCP_GATE_PORT) ?? config2.port,
     portRange: number3(env.WEBMCP_GATE_PORT_RANGE) ?? config2.portRange,
     callTimeoutMs: number3(env.WEBMCP_GATE_TIMEOUT_MS) ?? config2.callTimeoutMs
@@ -25863,9 +25870,12 @@ var Pairing = class {
       this.code = fixed;
       return;
     }
+    this.code = this.newCode();
+  }
+  newCode() {
     const chars = [...randomBytes2(CODE_CHARS)].map((byte) => ALPHABET[byte & ALPHABET_SIZE - 1]);
     const groups = Array.from({ length: CODE_CHARS / GROUP_CHARS }, (_, index) => chars.slice(index * GROUP_CHARS, (index + 1) * GROUP_CHARS).join(""));
-    this.code = groups.join("-");
+    return groups.join("-");
   }
   /** Proof of knowing the code: `HMAC-SHA256(code, text)`. */
   prove(text) {
@@ -25906,7 +25916,12 @@ var proofFactory = {
   createVerifier(config2) {
     const pairing = new Pairing(config2.code);
     return {
-      code: pairing.code,
+      get code() {
+        return pairing.code;
+      },
+      rotate() {
+        pairing.code = pairing.newCode();
+      },
       prove: (text) => pairing.prove(text),
       isLocked: () => pairing.isLocked(),
       beginChallenge: (now) => pairing.beginChallenge(now),
@@ -26020,7 +26035,7 @@ function registerMetaTools(server, link, config2) {
   const max = config2.maxResultChars;
   server.registerTool(
     "status",
-    { description: "Shows the connected tabs, and the pairing code (`connection`) that the user pastes into a page to connect it. Several pages can use the same code. Show it to the user.", annotations: { readOnlyHint: true } },
+    { description: "Shows the connected tabs, and the pairing code (`connection`) that the user pastes into a page to connect it. Get a fresh code for each additional page. Show it to the user.", annotations: { readOnlyHint: true } },
     () => respond(max, async () => {
       const status = link.status();
       return {
@@ -26171,6 +26186,8 @@ function registerMetaTools(server, link, config2) {
 }
 
 // src/server/tabLink.ts
+import { readFile as readFile4 } from "node:fs/promises";
+import { createServer } from "node:https";
 import { createPublicKey, randomBytes as randomBytes3, randomInt, randomUUID, verify } from "node:crypto";
 
 // ../../node_modules/ws/wrapper.mjs
@@ -26192,6 +26209,9 @@ var closeCodeFor = (_failure) => CLOSE.badCode;
 // src/server/tabLink.ts
 var HELLO_TIMEOUT_MS = 5e3;
 var PAIRING_TIMEOUT_MS = 6e4;
+var CODE_LIFETIME = 5 * 6e4;
+var ACCESS_INTERVAL = 60 * 6e4;
+var MAX_ACCESS = 4 * ACCESS_INTERVAL;
 var HEARTBEAT_MS = 3e4;
 var MAX_TOOLS = 5e3;
 var MAX_TABS = 20;
@@ -26220,6 +26240,9 @@ var TabLink = class {
   /** Registration problems, shown by `status` (stderr is rarely read). */
   warnings = [];
   server = null;
+  https;
+  codeExpiresAt = 0;
+  codeGeneration = 0;
   port = null;
   connected = /* @__PURE__ */ new Map();
   pairings = /* @__PURE__ */ new Map();
@@ -26232,6 +26255,10 @@ var TabLink = class {
   }
   /** Starts listening on the first free port in range. `false` when all are taken. */
   async start() {
+    if (this.config.tls) {
+      const { certPath, keyPath } = this.config.tls;
+      this.https = createServer({ cert: await readFile4(certPath), key: await readFile4(keyPath), minVersion: "TLSv1.2" });
+    }
     for (let offset = 0; offset < this.config.portRange; offset += 1) {
       const port = this.config.port + offset;
       const server = await this.listen(port);
@@ -26246,8 +26273,7 @@ var TabLink = class {
   listen(port) {
     return new Promise((resolve5, reject) => {
       const server = new import_websocket_server.default({
-        host: "127.0.0.1",
-        port,
+        ...this.https ? { server: this.https } : { host: "127.0.0.1", port },
         path: SOCKET_PATH,
         maxPayload: MAX_PAYLOAD,
         // a client with no Origin header (a script, not a browser page) is refused, even with the right code
@@ -26255,13 +26281,31 @@ var TabLink = class {
       });
       server.once("listening", () => resolve5(server));
       server.once("error", (error2) => {
-        if (error2.code === "EADDRINUSE") resolve5(null);
-        else reject(error2);
+        if (error2.code === "EADDRINUSE") {
+          server.close();
+          resolve5(null);
+        } else reject(error2);
       });
+      this.https?.listen(port, "127.0.0.1");
     });
   }
   accept(socket, origin2) {
     let joined = null;
+    let generation;
+    let hardDeadline = 0;
+    let expiryTimer;
+    let challenge;
+    const grantAccess = (tab2, now) => {
+      const expiresAt = Math.min(now + ACCESS_INTERVAL, hardDeadline);
+      tab2.principal.expiresAt = expiresAt;
+      clearTimeout(expiryTimer);
+      expiryTimer = setTimeout(() => {
+        this.dropTab(tab2, "Tab authorization expired.");
+        socket.close(CLOSE.badCode, "authorization expired");
+      }, expiresAt - now);
+      this.send(socket, { type: "access", renewAfterMs: expiresAt === hardDeadline ? null : Math.floor((expiresAt - now) * 0.8) });
+    };
+    let completeRegistration;
     let pairingId;
     let heartbeat;
     let alive = true;
@@ -26287,7 +26331,9 @@ var TabLink = class {
           if (message?.type !== "hello" || typeof message.nonce !== "string") return socket.close(CLOSE.badMessage, "hello first");
           if (message.protocol !== PROTOCOL_VERSION) return socket.close(CLOSE.badProtocol, "protocol");
           if (![message.kind, message.label].every((value) => value === void 0 || typeof value === "string")) return socket.close(CLOSE.badMessage, "bad manifest");
+          if (Date.now() >= this.codeExpiresAt) return socket.close(CLOSE.badCode, "request a fresh code");
           if (!this.proof.beginChallenge()) return socket.close(CLOSE.badCode, "locked");
+          generation = this.codeGeneration;
           greeting = { nonce: message.nonce, mine: randomBytes3(16).toString("hex"), title: String(message.title).slice(0, 200), url: String(message.url).slice(0, 500), kind: message.kind, label: message.label };
           this.send(socket, { type: "challenge", nonce: greeting.mine, proof: this.proof.prove(proofText("relay", greeting.nonce, greeting.mine)), tabKeyOrigin: this.config.requireTabApproval ? origin2 : void 0 });
           return;
@@ -26303,6 +26349,7 @@ var TabLink = class {
         if (publicKey && !verifyTabSignature(publicKey, message.signature, text)) return socket.close(CLOSE.badCode, "bad tab signature");
         if (socket.readyState !== socket.OPEN) return;
         if (this.config.requireTabApproval) {
+          if (generation !== this.codeGeneration || Date.now() >= this.codeExpiresAt) return socket.close(CLOSE.badCode, "pairing code expired or used");
           if (this.pairings.size >= MAX_TABS) return socket.close(1013, "too many pairing requests");
           const id = randomUUID();
           const used = new Set([...this.pairings.values()].map(({ confirmation: confirmation2 }) => confirmation2));
@@ -26311,6 +26358,9 @@ var TabLink = class {
             confirmation = String(randomInt(1e6)).padStart(6, "0");
           } while (used.has(confirmation));
           pairingId = id;
+          const registered = new Promise((resolve5) => {
+            completeRegistration = resolve5;
+          });
           clearTimeout(helloTimer);
           const approved = await new Promise((resolve5) => {
             const finish = (approved2) => {
@@ -26318,9 +26368,9 @@ var TabLink = class {
               this.pairings.delete(id);
               resolve5(approved2 && Date.now() < expiresAt);
             };
-            const expiresAt = Date.now() + PAIRING_TIMEOUT_MS;
-            const timer = setTimeout(() => finish(false), PAIRING_TIMEOUT_MS);
-            this.pairings.set(id, { origin: origin2, confirmation, expiresAt, confirming: false, finish });
+            const expiresAt = Math.min(this.codeExpiresAt, Date.now() + PAIRING_TIMEOUT_MS);
+            const timer = setTimeout(() => finish(false), expiresAt - Date.now());
+            this.pairings.set(id, { origin: origin2, confirmation, expiresAt, confirming: false, registered, finish });
             this.send(socket, { type: "pairingPending", confirmation });
           });
           if (socket.readyState !== socket.OPEN) return;
@@ -26329,18 +26379,45 @@ var TabLink = class {
         if (this.connected.size >= MAX_TABS) return socket.close(1013, "too many tabs");
         const manifest = this.checkManifest(greeting.kind, greeting.label);
         if (!manifest.ok) return socket.close(CLOSE.badManifest, manifest.reason);
+        if (generation !== this.codeGeneration || Date.now() >= this.codeExpiresAt) return socket.close(CLOSE.badCode, "pairing code expired or used");
+        this.codeExpiresAt = 0;
+        this.codeGeneration++;
+        for (const pending of this.pairings.values()) pending.finish(false);
         joined = { id: this.newId(), socket, origin: origin2, kind: manifest.kind, label: manifest.label, title: greeting.title, url: greeting.url, tools: /* @__PURE__ */ new Map(), principal: result.principal, publicKey };
         clearTimeout(helloTimer);
         this.connected.set(joined.id, joined);
+        completeRegistration?.(true);
         heartbeat = setInterval(() => {
           if (!alive) return socket.terminate();
           alive = false;
           socket.ping();
         }, HEARTBEAT_MS);
         this.send(socket, { type: "welcome", protocol: PROTOCOL_VERSION });
+        if (publicKey) {
+          const now2 = Date.now();
+          hardDeadline = now2 + MAX_ACCESS;
+          grantAccess(joined, now2);
+        }
         return;
       }
       if (!this.connected.has(joined.id)) return;
+      const now = Date.now();
+      if (now >= joined.principal.expiresAt) return socket.close(CLOSE.badCode, "authorization expired");
+      if (message.type === "renew" && joined.publicKey) {
+        if (now + ACCESS_INTERVAL <= joined.principal.expiresAt || joined.principal.expiresAt === hardDeadline) return;
+        challenge = { nonce: randomBytes3(32).toString("hex"), expiresAt: Math.min(now + 3e4, joined.principal.expiresAt) };
+        this.send(socket, { type: "renewChallenge", nonce: challenge.nonce });
+        return;
+      }
+      if (message.type === "renewProof" && joined.publicKey) {
+        const pending = challenge;
+        challenge = void 0;
+        if (!pending || now >= pending.expiresAt || !verifyTabSignature(joined.publicKey, message.signature, renewalText(origin2, pending.nonce))) {
+          return socket.close(CLOSE.badCode, "invalid renewal");
+        }
+        grantAccess(joined, now);
+        return;
+      }
       if (message.type === "tools" && Array.isArray(message.tools)) {
         const valid = message.tools.slice(0, MAX_TOOLS).filter((tool) => TOOL_NAME.test(tool?.name) && typeof tool.description === "string");
         joined.tools = new Map(valid.map((tool) => [tool.name, tool]));
@@ -26358,7 +26435,9 @@ var TabLink = class {
     socket.on("close", () => {
       clearTimeout(helloTimer);
       clearInterval(heartbeat);
+      clearTimeout(expiryTimer);
       if (pairingId) this.pairings.get(pairingId)?.finish(false);
+      completeRegistration?.(false);
       if (joined) this.dropTab(joined, "The tab disconnected.");
     });
   }
@@ -26429,17 +26508,22 @@ var TabLink = class {
         throw new Error("The pairing request expired or disconnected.");
       }
       pending.finish(approved);
-      return approved;
+      return approved && await pending.registered;
     } finally {
       pending.confirming = false;
     }
   }
   /** Connection state. */
   status() {
+    if (this.port !== null && Date.now() >= this.codeExpiresAt) {
+      this.proof.rotate();
+      this.codeGeneration++;
+      this.codeExpiresAt = Date.now() + CODE_LIFETIME;
+    }
     const tabs = [...this.connected.values()].map(({ id, origin: origin2, kind, label, title, url, tools }) => ({ id, origin: origin2, kind, label, title, url, toolCount: tools.size }));
     return {
       listening: this.port !== null,
-      connection: this.port === null ? null : formatConnection(this.port, this.proof.code),
+      connection: this.port === null ? null : formatConnection(this.port, this.proof.code, Boolean(this.https)),
       tab: tabs.length === 1 ? tabs[0] : null,
       tabs,
       pendingPairings: this.config.requireTabApproval ? [...this.pairings].map(([id, { origin: origin2 }]) => ({ id, origin: origin2 })) : void 0,
@@ -26550,6 +26634,7 @@ var TabLink = class {
   }
   /** Sends one call to the tab and waits for its answer. The time limit starts here, not when the call was queued. */
   dispatch(tab2, name, input2, signal) {
+    if (Date.now() >= tab2.principal.expiresAt) return Promise.reject(new Error("Tab authorization expired."));
     const id = randomUUID();
     return new Promise((resolve5, reject) => {
       const cancel = (reason) => {
@@ -26558,8 +26643,8 @@ var TabLink = class {
         this.send(tab2.socket, { type: "cancel", id });
         reject(new UnknownOutcomeError(`${reason} ${UNKNOWN_OUTCOME}`));
       };
-      const timeout = this.config.callTimeoutMs;
-      const expiresAt = Date.now() + timeout;
+      const expiresAt = Math.min(Date.now() + this.config.callTimeoutMs, tab2.principal.expiresAt);
+      const timeout = Math.max(0, expiresAt - Date.now());
       const onAbort = () => cancel("The call was cancelled.");
       signal?.addEventListener("abort", onAbort, { once: true });
       this.pending.set(id, {
@@ -26587,6 +26672,7 @@ var TabLink = class {
     for (const tab2 of [...this.connected.values()]) this.dropTab(tab2, "The relay is shutting down.");
     this.server?.clients.forEach((client) => client.terminate());
     this.server?.close();
+    this.https?.close();
   }
 };
 

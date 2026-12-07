@@ -58,7 +58,7 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
 
     server.registerTool(
         "status",
-        { description: "Shows the connected tabs, and the pairing code (`connection`) that the user pastes into a page to connect it. Several pages can use the same code. Show it to the user.", annotations: { readOnlyHint: true } },
+        { description: "Shows the connected tabs, and the pairing code (`connection`) that the user pastes into a page to connect it. Get a fresh code for each additional page. Show it to the user.", annotations: { readOnlyHint: true } },
         () => respond(max, async () => {
             const status = link.status();
             return {

@@ -9,12 +9,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 /** A relay with its agent, and pages that join it. Cleans up even when an assertion fails. */
 async function setup(port, timeout = 3000) {
     const agent = await startAgent({ port, timeout });
-    const { connection } = (await agent.use("status")).data;
     const tabs = [];
     return {
         agent,
         async join(label, tools) {
-            const tab = openTab(connection, ORIGIN, { label, kind: "editor" });
+            const tab = openTab((await agent.use("status")).data.connection, ORIGIN, { label, kind: "editor" });
             for (const tool of tools) await tab.host.registerTool(tool);
             tabs.push(tab);
             await until(async () => (await agent.use("status")).data.tabs.some((item) => item.label === label && item.toolCount === tools.length));

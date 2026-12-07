@@ -143,7 +143,7 @@ describe("webmcp-gate relay", () => {
     });
 
     it("a second tab joins, and then each call has to say which tab", async () => {
-        const next = openTab(connection);
+        const next = openTab((await agent.use("status")).data.connection);
         await next.host.registerTool(tabTool("api.demo.list", async () => ({ ok: true, result: ["second"] }), true));
         await until(async () => (await agent.use("status")).data.tabs.length === 2 && (await agent.use("status")).data.tabs[1].toolCount === 1);
         assert.ok(!tab.states.includes("replaced") && !tab.states.includes("closed"));
@@ -162,7 +162,7 @@ describe("webmcp-gate relay", () => {
         next.controller.abort();
         await until(async () => (await agent.use("status")).data.tab?.id === first);
         // an id is never reused, so an old one can't reach a newer window
-        const third = openTab(connection);
+        const third = openTab((await agent.use("status")).data.connection);
         await until(async () => (await agent.use("status")).data.tabs.length === 2);
         assert.ok(!(await agent.use("status")).data.tabs.some((t) => t.id === second));
         third.controller.abort();
@@ -175,6 +175,7 @@ describe("webmcp-gate relay", () => {
     });
 
     it("the pairing code is never sent over the wire", async () => {
+        connection = (await agent.use("status")).data.connection;
         const frames = [];
         const spy = connectBridge({ connection, createSocket: (url) => {
             const socket = new WS(url, { origin: ORIGIN });
@@ -245,6 +246,7 @@ describe("webmcp-gate relay", () => {
     });
 
     it("5 wrong proofs lock out even the right code for a while", async () => {
+        connection = (await agent.use("status")).data.connection;
         for (let i = 0; i < 5; i += 1) {
             await new Promise((resolve) => {
                 const socket = new WS(`ws://127.0.0.1:${connection.split(".")[1]}/bridge`, { origin: ORIGIN });

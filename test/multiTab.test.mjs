@@ -21,8 +21,8 @@ describe("several terminals and several windows", () => {
         assert.notEqual(connections[0].split(".")[2], connections[1].split(".")[2]);
         const tabs = [];
         for (const window of ["a", "b"]) {
-            for (const connection of connections) {
-                const tab = openTab(connection);
+            for (const agent of agents) {
+                const tab = openTab((await agent.use("status")).data.connection);
                 await tab.host.registerTool(tabTool("demo.who", async () => ({ ok: true, result: window }), true));
                 tabs.push(tab);
                 await until(() => tab.states.includes("connected"));
@@ -47,7 +47,7 @@ describe("several terminals and several windows", () => {
         let release;
         await slow.host.registerTool(tabTool("demo.wait", () => new Promise(() => {}), true));
         await joined(agent, 1);
-        const fast = openTab(connection);
+        const fast = openTab((await agent.use("status")).data.connection);
         await fast.host.registerTool(tabTool("demo.wait", () => new Promise((resolve) => { release = () => resolve({ ok: true, result: "done" }); }), true));
         const [first, second] = await joined(agent, 2);
         const stuck = agent.use("read", { name: "demo.wait", tab: first });

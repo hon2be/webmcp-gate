@@ -5,7 +5,6 @@ Plans, not features. None of this exists yet.
 ## v0.2
 
 - An audit log: JSONL, metadata only, mode `0600`, `webmcp-gate logs`, and an optional `audit_tail` tool that is off by default.
-- Token v2 for the `proof` scheme: a single-use pairing code, an access token that lives N minutes, and a rotating refresh token with reuse detection. The token is the key of the proof and is never sent as a bearer token on the WebSocket.
 
 ## v0.3
 

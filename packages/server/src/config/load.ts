@@ -75,11 +75,17 @@ function withEnv(config: ResolvedConfig, env: Env): ResolvedConfig {
     const valid = [...new Set(parsed.filter((item): item is string => item !== null))];
     const dropped = given.filter((_, index) => parsed[index] === null);
     const warning = dropped.length ? `WEBMCP_GATE_ORIGINS has invalid entries that were ignored: ${dropped.join(", ")} (use http(s)://host[:port], no wildcards).` : null;
+    const certPath = env.WEBMCP_GATE_TLS_CERT;
+    const keyPath = env.WEBMCP_GATE_TLS_KEY;
+    if ((certPath !== undefined || keyPath !== undefined) && (!certPath || !keyPath)) {
+        throw new Error("Set both WEBMCP_GATE_TLS_CERT and WEBMCP_GATE_TLS_KEY.");
+    }
     return {
         ...config,
+        tls: certPath && keyPath ? { certPath, keyPath } : undefined,
         origins: valid.length ? valid : config.origins,
         notice: [config.notice, warning].filter(Boolean).join(" ") || null,
-        requireTabApproval: config.requireTabApproval || env.WEBMCP_GATE_REQUIRE_TAB_APPROVAL === "1",
+        requireTabApproval: Boolean(certPath) || config.requireTabApproval || env.WEBMCP_GATE_REQUIRE_TAB_APPROVAL === "1",
         port: number(env.WEBMCP_GATE_PORT) ?? config.port,
         portRange: number(env.WEBMCP_GATE_PORT_RANGE) ?? config.portRange,
         callTimeoutMs: number(env.WEBMCP_GATE_TIMEOUT_MS) ?? config.callTimeoutMs,

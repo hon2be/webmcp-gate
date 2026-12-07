@@ -10,9 +10,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const OTHER_ORIGIN = "http://localhost:4444";
 
 const tabsOf = async (agent) => (await agent.use("status")).data.tabs;
-const join = async (agent, connection, origin, manifest, name = "demo.who") => {
-    const tab = openTab(connection, origin, manifest);
+const join = async (agent, origin, manifest, name = "demo.who") => {
+    const tab = openTab((await agent.use("status")).data.connection, origin, manifest);
     await tab.host.registerTool(tabTool(name, async () => ({ ok: true, result: manifest.label ?? "none" }), true));
+    await until(() => tab.states.includes("connected"));
     return tab;
 };
 const settled = async (agent, count) => until(async () => {
@@ -23,8 +24,7 @@ const settled = async (agent, count) => until(async () => {
 describe("tab manifest", () => {
     it("gives every connection a new UUID and shows the origin the relay saw next to the page's claims", async () => {
         const agent = await startAgent({ port: PORT, origin: `${ORIGIN},${OTHER_ORIGIN}` });
-        const { connection } = (await agent.use("status")).data;
-        const first = await join(agent, connection, OTHER_ORIGIN, { kind: "editor", label: "main" });
+        const first = await join(agent, OTHER_ORIGIN, { kind: "editor", label: "main" });
         await settled(agent, 1);
         const [seen] = await tabsOf(agent);
         assert.match(seen.id, UUID);
@@ -35,7 +35,7 @@ describe("tab manifest", () => {
         assert.equal(seen.label, "main");
         first.controller.abort();
         await until(async () => (await tabsOf(agent)).length === 0);
-        const second = await join(agent, connection, ORIGIN, { kind: "editor", label: "main" });
+        const second = await join(agent, ORIGIN, { kind: "editor", label: "main" });
         await settled(agent, 1);
         const [again] = await tabsOf(agent);
         assert.match(again.id, UUID);
@@ -46,8 +46,7 @@ describe("tab manifest", () => {
 
     it("a tab that names nothing has no kind and no label, and still works", async () => {
         const agent = await startAgent({ port: PORT + 5 });
-        const { connection } = (await agent.use("status")).data;
-        const tab = await join(agent, connection, ORIGIN, {});
+        const tab = await join(agent, ORIGIN, {});
         await settled(agent, 1);
         const [seen] = await tabsOf(agent);
         assert.equal(seen.kind, null);
@@ -59,8 +58,7 @@ describe("tab manifest", () => {
 
     it("`tab` takes a label as well as an id, and search names a tab by its label", async () => {
         const agent = await startAgent({ port: PORT + 10 });
-        const { connection } = (await agent.use("status")).data;
-        const tabs = [await join(agent, connection, ORIGIN, { label: "editor" }), await join(agent, connection, ORIGIN, { label: "preview" })];
+        const tabs = [await join(agent, ORIGIN, { label: "editor" }), await join(agent, ORIGIN, { label: "preview" })];
         await settled(agent, 2);
         assert.equal((await agent.use("read", { name: "demo.who", tab: "preview" })).data.result, "preview");
         const [editor] = (await tabsOf(agent)).filter((tab) => tab.label === "editor");
@@ -84,17 +82,16 @@ describe("tab manifest", () => {
 
     it("refuses a second tab with a label that is taken, and frees the label when its owner leaves", async () => {
         const agent = await startAgent({ port: PORT + 15 });
-        const { connection } = (await agent.use("status")).data;
-        const owner = await join(agent, connection, ORIGIN, { label: "editor" });
+        const owner = await join(agent, ORIGIN, { label: "editor" });
         await settled(agent, 1);
-        const twin = openTab(connection, ORIGIN, { label: "editor" });
+        const twin = openTab((await agent.use("status")).data.connection, ORIGIN, { label: "editor" });
         await until(() => twin.states.includes("bad-manifest"));
         assert.equal((await tabsOf(agent)).length, 1);
         // the refused page did not disturb the owner
         assert.equal((await agent.use("read", { name: "demo.who" })).data.result, "editor");
         owner.controller.abort();
         await until(async () => (await tabsOf(agent)).length === 0);
-        const next = await join(agent, connection, ORIGIN, { label: "editor" });
+        const next = await join(agent, ORIGIN, { label: "editor" });
         await until(() => next.states.includes("connected"));
         next.controller.abort();
         await agent.client.close();
@@ -108,8 +105,8 @@ describe("tab manifest", () => {
         assert.equal(notice, null);
         const allowed = openTab(connection, ORIGIN, { kind: "preview" });
         await until(() => allowed.states.includes("connected"));
-        const unknown = openTab(connection, ORIGIN, { kind: "admin" });
-        const silent = openTab(connection, ORIGIN, {});
+        const unknown = openTab((await agent.use("status")).data.connection, ORIGIN, { kind: "admin" });
+        const silent = openTab((await agent.use("status")).data.connection, ORIGIN, {});
         await until(() => unknown.states.includes("bad-manifest") && silent.states.includes("bad-manifest"));
         assert.equal((await tabsOf(agent)).length, 1);
         [allowed, unknown, silent].forEach((tab) => tab.controller.abort());
@@ -153,7 +150,7 @@ describe("tab manifest", () => {
             const pinned = link.resolve("editor");
             first.controller.abort();
             await until(() => link.stats().tabs === 0);
-            const taker = openTab(connection, ORIGIN, { label: "editor" });
+            const taker = openTab(link.status().connection, ORIGIN, { label: "editor" });
             await taker.host.registerTool(tabTool("demo.who", async () => ({ ok: true, result: "taker" }), true));
             await until(() => link.status().tabs.some((tab) => tab.toolCount === 1));
             // the label now means the taker, the id still means only the page that is gone

@@ -61,7 +61,7 @@ The relay proves it knows the code first (`HMAC-SHA256(code, "relay:<tab nonce>:
 The rate of 10 billion per second is a round figure for a fast GPU. It is my estimate, not a measurement. 60 bits was out of reach for one machine but not for someone who rents a large cluster. 100 bits is not.
 
 - **The challenge limit.** The relay sends its proof to at most 30 `hello` messages per minute. The 31st gets close code 4001 (`locked`) and no proof. It does not stop an attacker from getting one sample, and one is enough to start guessing, so the size of the code is the real defence. The limit caps how many samples can be collected and the work the relay does for a caller that is not the page. **The limit is shared by every caller, so a program that can connect can use it up and keep the real page out for a minute (a denial of service).** That trade was chosen on purpose over leaving proof collection unlimited. The same holds for the lockout after 5 wrong proofs. Neither leaks anything; both clear after a minute.
-- **Single-use codes** are planned for v0.2: a code that stops working after the first successful pairing makes a collected sample worthless once the user has connected.
+- **Single-use codes** expire five minutes after issuance and are consumed when one tab is registered. Request a fresh connection string for the next tab.
 - **PAKE** (SPAKE2, CPace) would remove offline guessing at the protocol level. It is deferred because browsers have no native support, and a hand-written one would be riskier than a long code.
 
 ## What it does not do
