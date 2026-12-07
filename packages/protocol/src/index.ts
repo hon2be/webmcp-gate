@@ -40,14 +40,14 @@ export interface TabTool {
 export type TabMessage =
     // `kind` and `label` are the page's own claims, the relay checks their shape (and `kind` against its config) after the proof
     | { type: "hello"; protocol: number; nonce: string; title: string; url: string; kind?: string; label?: string }
-    | { type: "auth"; proof: string }
+    | { type: "auth"; proof: string; publicKey?: string; signature?: string }
     | { type: "tools"; tools: TabTool[] }
     | { type: "check"; id: string }
     | { type: "result"; id: string; result?: unknown; error?: string };
 
 /** Relay → tab. The tab must not run a call after `expiresAt`. */
 export type BridgeMessage =
-    | { type: "challenge"; nonce: string; proof: string }
+    | { type: "challenge"; nonce: string; proof: string; tabKeyOrigin?: string }
     | { type: "pairingPending"; confirmation: string }
     | { type: "welcome"; protocol: number }
     | { type: "call"; id: string; name: string; input: Record<string, unknown>; expiresAt: number }
@@ -56,6 +56,9 @@ export type BridgeMessage =
 
 /** Text fed to the HMAC. The side is mixed in so one proof can't be replayed in the other direction. */
 export const proofText = (side: "relay" | "tab", first: string, second: string): string => `${side}:${first}:${second}`;
+
+export const tabKeyProofText = (origin: string, relayNonce: string, tabNonce: string, publicKey: string): string =>
+    JSON.stringify(["webmcp-gate/tab-pairing", PROTOCOL_VERSION, origin, relayNonce, tabNonce, publicKey]);
 
 /** The string pasted into the page: `wgate1.<port>.<code>`. */
 export const formatConnection = (port: number, code: string): string => `wgate${PROTOCOL_VERSION}.${port}.${code}`;

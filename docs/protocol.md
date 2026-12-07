@@ -51,6 +51,12 @@ The agent passes `tab` as an id or a label. An id is 36 characters and a label a
 
 `annotations.readOnlyHint === true` is what lets the agent run a tab tool with `read`. Anything else needs `call`. `consequentialHint` and `untrustedContentHint` are passed through for your page's own use.
 
+## Tab approval and signing proof
+
+With tab approval enabled, the relay adds `tabKeyOrigin` to `challenge` using the Origin from the WebSocket request. After verifying the relay proof, the tab generates a fresh ECDSA P-256 key pair and encodes the SPKI public key as standard base64. The private key is non-extractable.
+
+The tab proof covers the UTF-8 encoding of the compact JSON array `["webmcp-gate/tab-pairing", 1, origin, relayNonce, tabNonce, publicKey]`. The tab sends `auth` with the HMAC-SHA256 of that text as `proof`, the base64 `publicKey`, and the ECDSA-SHA256 `signature` as lowercase hex in IEEE P1363 format. The relay checks both proofs before sending `pairingPending` with the six-digit confirmation number. It sends `welcome` only after user approval.
+
 ## Implementing a client
 
 You don't have to use `@webmcp-gate/client`. Any page code that speaks this protocol works, and `test/independent-client.mjs` is a client of under 70 lines written only from this document (it uses nothing but `ws` and `node:crypto`) that the end-to-end tests run against the real relay. The relay can't enforce what a client does, so **these are the client's duties**, and they are what the security of the connection rests on.

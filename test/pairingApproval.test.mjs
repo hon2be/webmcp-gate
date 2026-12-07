@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openTab, ORIGIN, startAgent, tabTool, until } from "./_helpers.mjs";
+import { connectBridge, openTab, ORIGIN, startAgent, tabTool, until, WS } from "./_helpers.mjs";
 
 test("only the tab selected in the user confirmation can register tools", async (t) => {
     const prompts = [];
@@ -40,4 +40,41 @@ test("only the tab selected in the user confirmation can register tools", async 
     assert.equal((await status()).tabs[0].label, "second");
     assert.equal((await use("read", { name: "app.read" })).data, "visible");
     assert.equal((await use("confirm_pairing", { id: pending[1].id })).isError, true);
+});
+
+test("a signature from an earlier tab connection cannot authorize a fresh key", async (t) => {
+    const { use } = await startAgent({ env: { WEBMCP_GATE_REQUIRE_TAB_APPROVAL: "1" } });
+    const status = async () => (await use("status")).data;
+    const { connection } = await status();
+    let previousAuth;
+    let freshAuth;
+    const open = (rewriteAuth) => {
+        const states = [];
+        const host = connectBridge({
+            connection,
+            onState: (state) => states.push(state),
+            onPairingPending: () => {},
+            createSocket: (url) => new (class extends WS {
+                send(raw) {
+                    const message = JSON.parse(raw);
+                    super.send(message.type === "auth" ? JSON.stringify(rewriteAuth(message)) : raw);
+                }
+            })(url, { origin: ORIGIN }),
+        });
+        t.after(() => host.close());
+        return { host, states };
+    };
+    const previous = open((message) => (previousAuth = message));
+    await until(async () => (await status()).pendingPairings.length === 1);
+    previous.host.close();
+    await until(async () => (await status()).pendingPairings.length === 0);
+
+    const fresh = open((message) => {
+        freshAuth = message;
+        return { ...message, signature: previousAuth.signature };
+    });
+    await until(() => fresh.states.includes("bad-code"));
+    assert.notEqual(freshAuth.publicKey, previousAuth.publicKey);
+    assert.deepEqual((await status()).pendingPairings, []);
+    assert.deepEqual((await status()).tabs, []);
 });
