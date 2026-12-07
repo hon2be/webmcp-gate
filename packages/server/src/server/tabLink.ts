@@ -7,7 +7,7 @@ import { createServer, type Server as HttpsServer } from "node:https";
 import { createPublicKey, randomBytes, randomInt, randomUUID, verify } from "node:crypto";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import {
-    CLOSE, PROTOCOL_VERSION, SOCKET_PATH, TAB_NAME, formatConnection, proofText, renewalText, tabKeyProofText,
+    CLOSE, PROTOCOL_VERSION, RENEW_AFTER_MS, SOCKET_PATH, TAB_NAME, formatConnection, proofText, renewalText, tabKeyProofText,
     type BridgeMessage, type TabMessage, type TabTool,
 } from "@webmcp-gate/protocol";
 import type { BridgeApi, BridgeStatus, ResolvedConfig } from "../config/types.ts";
@@ -177,7 +177,7 @@ export class TabLink {
                 this.dropTab(tab, "Tab authorization expired.");
                 socket.close(CLOSE.badCode, "authorization expired");
             }, expiresAt - now);
-            this.send(socket, { type: "access", renewAfterMs: expiresAt === hardDeadline ? null : Math.floor((expiresAt - now) * 0.8) });
+            this.send(socket, { type: "access", renewAfterMs: expiresAt === hardDeadline ? null : RENEW_AFTER_MS });
         };
         let completeRegistration: ((registered: boolean) => void) | undefined;
         let pairingId: string | undefined;

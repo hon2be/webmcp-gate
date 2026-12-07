@@ -4,6 +4,7 @@
 
 /** Bump when the message shapes change. */
 export const PROTOCOL_VERSION = 1;
+export const RENEW_AFTER_MS = 48 * 60_000;
 
 /** WebSocket path on the relay. */
 export const SOCKET_PATH = "/bridge";

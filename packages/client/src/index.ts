@@ -3,7 +3,7 @@
  * only has to point its tool registration at this instead.
  */
 import {
-    CLOSE, PROTOCOL_VERSION, SOCKET_PATH, TAB_NAME, parseConnection, proofText, renewalText, tabKeyProofText,
+    CLOSE, PROTOCOL_VERSION, RENEW_AFTER_MS, SOCKET_PATH, TAB_NAME, parseConnection, proofText, renewalText, tabKeyProofText,
     type BridgeMessage, type TabMessage, type TabTool,
 } from "@webmcp-gate/protocol";
 
@@ -212,7 +212,10 @@ export function connectBridge(options: ConnectOptions): BridgeHost {
         }
         if (message.type === "access") {
             clearTimeout(renewTimer);
-            if (message.renewAfterMs !== null) renewTimer = setTimeout(() => send({ type: "renew" }), message.renewAfterMs);
+            if (message.renewAfterMs !== null) {
+                if (message.renewAfterMs !== RENEW_AFTER_MS) return reject();
+                renewTimer = setTimeout(() => send({ type: "renew" }), RENEW_AFTER_MS);
+            }
             return;
         }
         if (message.type === "renewChallenge" && signingKey && keyOrigin) {

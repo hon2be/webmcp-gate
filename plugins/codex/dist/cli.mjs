@@ -21218,6 +21218,7 @@ var NEVER2 = INVALID;
 
 // ../protocol/src/index.ts
 var PROTOCOL_VERSION = 1;
+var RENEW_AFTER_MS = 48 * 6e4;
 var SOCKET_PATH = "/bridge";
 var CLOSE = {
   badCode: 4001,
@@ -26303,7 +26304,7 @@ var TabLink = class {
         this.dropTab(tab2, "Tab authorization expired.");
         socket.close(CLOSE.badCode, "authorization expired");
       }, expiresAt - now);
-      this.send(socket, { type: "access", renewAfterMs: expiresAt === hardDeadline ? null : Math.floor((expiresAt - now) * 0.8) });
+      this.send(socket, { type: "access", renewAfterMs: expiresAt === hardDeadline ? null : RENEW_AFTER_MS });
     };
     let completeRegistration;
     let pairingId;
