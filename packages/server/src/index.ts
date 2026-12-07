@@ -4,6 +4,9 @@
  */
 import type { Config } from "./config/types.ts";
 
+export type { CliIdentityVerifier } from "./auth/identity/cli.ts";
+export type { AccountProvider } from "./auth/identity/account.ts";
+export type { CliIdentity, AccountIdentity, SessionIdentity } from "@webmcp-gate/protocol";
 export { z } from "zod";
 export { PROVIDE_SCOPE, SCOPE, authSchemes, createAuth } from "./auth/index.ts";
 export type {

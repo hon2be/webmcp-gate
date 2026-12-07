@@ -9,7 +9,7 @@ import { createPublicKey, randomBytes, randomInt, randomUUID, verify } from "nod
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import {
     CLOSE, PROTOCOL_VERSION, RENEW_AFTER_MS, SOCKET_PATH, TAB_NAME, formatConnection, proofText, renewalText, tabKeyProofText,
-    type BridgeMessage, type TabMessage, type TabTool,
+    type SessionIdentity, type BridgeMessage, type TabMessage, type TabTool,
 } from "@webmcp-gate/protocol";
 import type { BridgeApi, BridgeStatus, ResolvedConfig } from "../config/types.ts";
 import { createAuth, type Principal } from "../auth/index.ts";
@@ -125,7 +125,7 @@ export class TabLink {
     private readonly lanes = new Map<string, Lane>();
     private readonly config: LinkConfig;
 
-    constructor(config: LinkConfig) {
+    constructor(config: LinkConfig, private readonly getIdentity?: () => SessionIdentity, private readonly requireAccount = false) {
         this.config = config;
     }
 
@@ -243,6 +243,8 @@ export class TabLink {
                     do {
                         confirmation = String(randomInt(1_000_000)).padStart(6, "0");
                     } while (used.has(confirmation));
+                    const identity = this.getIdentity?.();
+                    if (this.requireAccount && !identity?.account) return socket.close(CLOSE.badCode, "operator sign-in required");
                     pairingId = id;
                     const registered = new Promise<boolean>((resolve) => { completeRegistration = resolve; });
                     clearTimeout(helloTimer);
@@ -252,12 +254,13 @@ export class TabLink {
                             this.pairings.delete(id);
                             resolve(approved && Date.now() < expiresAt);
                         };
-                        const expiresAt = Math.min(this.codeExpiresAt, Date.now() + PAIRING_TIMEOUT_MS);
+                        const expiresAt = Math.min(this.codeExpiresAt, Date.now() + PAIRING_TIMEOUT_MS, identity?.account?.expiresAt ?? Infinity);
                         const timer = setTimeout(() => finish(false), expiresAt - Date.now());
                         this.pairings.set(id, { origin, confirmation, expiresAt, confirming: false, registered, finish });
-                        this.send(socket, { type: "pairingPending", confirmation });
+                        this.send(socket, { type: "pairingPending", confirmation, identity });
                     });
                     if (socket.readyState !== socket.OPEN) return;
+                    if (this.requireAccount && !this.getIdentity?.().account) return socket.close(CLOSE.badCode, "operator sign-in expired");
                     if (!approved) return socket.close(CLOSE.badCode, "pairing not approved");
                 }
                 if (this.connected.size >= MAX_TABS) return socket.close(1013, "too many tabs");
@@ -280,7 +283,7 @@ export class TabLink {
                 this.send(socket, { type: "welcome", protocol: PROTOCOL_VERSION });
                 if (publicKey) {
                     const now = Date.now();
-                    hardDeadline = now + MAX_ACCESS;
+                    hardDeadline = Math.min(now + MAX_ACCESS, this.requireAccount ? this.getIdentity?.().account?.expiresAt ?? now : Infinity);
                     grantAccess(joined, now);
                 }
                 return;
@@ -419,6 +422,7 @@ export class TabLink {
         }
         const tabs = [...this.connected.values()].map(({ id, origin, kind, label, title, url, tools }) => ({ id, origin, kind, label, title, url, toolCount: tools.size }));
         return {
+            ...(this.getIdentity ? { identity: this.getIdentity() } : {}),
             listening: this.port !== null,
             connection: this.port === null ? null : formatConnection(this.port, this.proof.code, Boolean(this.https), this.pinned?.pin),
             tab: tabs.length === 1 ? tabs[0] : null,

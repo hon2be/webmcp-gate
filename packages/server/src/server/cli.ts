@@ -2,6 +2,8 @@
  * `webmcp-gate` command. With no command it serves, which is what the plugin runs.
  * stdout belongs to MCP while serving, so every log goes to stderr.
  */
+import { MacStdioVerifier } from "../auth/identity/cli.ts";
+import { OpenAIAccountProvider } from "../auth/identity/account.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { stat, writeFile } from "node:fs/promises";
@@ -65,11 +67,24 @@ const log = (text: string) => console.error(text);
 const out = (text: string) => console.log(text);
 
 async function serve(): Promise<void> {
-    const bridge = await createBridge(await loadConfig());
+    const config = await loadConfig();
+    const helper = process.env.WEBMCP_GATE_CLI_VERIFIER;
+    const clientId = process.env.WEBMCP_GATE_OPENAI_CLIENT_ID;
+    const callbackPort = Number(process.env.WEBMCP_GATE_OPENAI_CALLBACK_PORT ?? 8765);
+    if (clientId && (!Number.isInteger(callbackPort) || callbackPort < 1024 || callbackPort > 65535)) throw new Error("Invalid OpenAI callback port.");
+    const cli = helper ? await new MacStdioVerifier(helper).verify() : { status: "unverified" as const };
+    if (helper !== undefined && cli.status !== "verified") throw new Error("Cannot verify the signed CLI and both stdio endpoints.");
+    const account = clientId ? new OpenAIAccountProvider(clientId, callbackPort) : undefined;
+    if (helper || account) {
+        if (!config.tls && !config.pinnedTransport) throw new Error("Session identity requires WSS or pinned WebTransport for the browser connection.");
+        config.requireTabApproval = true;
+    }
+    const bridge = await createBridge(config, (helper || account) ? { cli, account } : undefined);
     for (const warning of bridge.warnings) log(`[webmcp-gate] ${warning}`);
     const listening = await bridge.link.start();
     log(listening ? "[webmcp-gate] waiting for a tab" : "[webmcp-gate] no free port");
     const shutdown = () => {
+        account?.close();
         bridge.link.close();
         process.exit(0);
     };

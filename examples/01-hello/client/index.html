@@ -59,7 +59,11 @@
                     connection: document.getElementById("connection").value.trim(),
                     allowPinnedCertificate: document.getElementById("allow-pin").checked,
                     signal: controller.signal,
-                    onPairingPending: (number) => (stateEl.textContent = `Waiting for agent approval. Check that it shows ${number}.`),
+                    onPairingPending: (number, identity) => {
+                        const cli = identity?.cli.status === "verified" ? identity.cli.product : "unverified CLI";
+                        const account = identity?.account ? "OpenAI account " + identity.account.subject : "account unverified";
+                        stateEl.textContent = `Check ${number} in the approval prompt. Relay reports: ${cli}, ${account}.`;
+                    },
                     onState: (state) => (stateEl.textContent = MESSAGES[state] ?? state),
                 });
                 for (const tool of createTools({ onCall: logCall })) await host.registerTool(tool);

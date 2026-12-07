@@ -5,7 +5,7 @@
 import { openPinnedTransport } from "./pinnedTransport.ts";
 import {
     CLOSE, PROTOCOL_VERSION, RENEW_AFTER_MS, SOCKET_PATH, TAB_NAME, parseConnection, proofText, renewalText, tabKeyProofText,
-    type BridgeMessage, type TabMessage, type TabTool,
+    type SessionIdentity, type BridgeMessage, type TabMessage, type TabTool,
 } from "@webmcp-gate/protocol";
 
 /** A tool the page registers. */
@@ -41,7 +41,7 @@ export interface ConnectOptions {
     signal?: AbortSignal;
     /** Called when the state changes. */
     onState?: (state: BridgeState) => void;
-    onPairingPending?: (confirmation: string) => void;
+    onPairingPending?: (confirmation: string, identity?: SessionIdentity) => void;
     /** Socket factory, for tests. */
     createSocket?: (url: string) => WebSocket;
 }
@@ -203,7 +203,7 @@ export function connectBridge(options: ConnectOptions): BridgeHost {
             if (message.type === "challenge" && handshake === "waiting") return authenticate(message);
             if (message.type === "pairingPending" && handshake === "proved") {
                 if (!options.onPairingPending || !/^\d{6}$/.test(message.confirmation)) return reject();
-                options.onPairingPending(message.confirmation);
+                options.onPairingPending(message.confirmation, message.identity);
                 return;
             }
             if (message.type !== "welcome" || handshake !== "proved") return reject();

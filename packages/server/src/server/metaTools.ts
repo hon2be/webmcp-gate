@@ -12,7 +12,7 @@ import { NOT_CONNECTED, connectedTools, findTool, pinTab, respond } from "./help
 import type { CallOptions, TabLink } from "./tabLink.ts";
 
 /** Names custom tools can't take. */
-export const RESERVED_TOOL_NAMES: readonly string[] = ["status", "copy_connection", "confirm_pairing", "search", "describe", "read", "call", "ask", "attach_file"];
+export const RESERVED_TOOL_NAMES: readonly string[] = ["status", "copy_connection", "confirm_pairing", "sign_in_operator", "search", "describe", "read", "call", "ask", "attach_file"];
 
 const input = z.record(z.string(), z.unknown()).optional().describe("Input as shown by describe");
 const tab = z.string().optional().describe("Which connected tab: its id or label from status. Required when several are connected");
@@ -100,9 +100,13 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
                     throw new Error("This MCP host cannot open a form to confirm the browser tab.");
                 }
                 const approved = await link.confirmPairing(id, async (origin, confirmation) => {
+                    const identity = link.status().identity;
+                    const peer = identity?.cli.status === "verified" ? identity.cli.product : "unverified";
+                    const account = identity?.account ? `OpenAI subject ${identity.account.subject}` : "unverified";
+                    const details = identity ? ` Relay session: CLI ${peer}; account ${account}.` : "";
                     const answer = await server.server.elicitInput({
                         mode: "form",
-                        message: `Connect the browser tab at ${origin} only if it shows ${confirmation}.`,
+                        message: `Connect the browser tab at ${origin} only if it shows ${confirmation}.${details}`,
                         requestedSchema: { type: "object", properties: {} },
                     }, { signal: extra.signal, timeout: 60_000 });
                     return answer.action === "accept" && !extra.signal.aborted;
