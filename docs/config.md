@@ -75,3 +75,30 @@ They win over the file.
 Enable `requireTabApproval` and pass `onPairingPending` to `connectBridge` to display the six-digit number in the browser. After pasting the usual connection string, ask the agent to check `status` and run `confirm_pairing` for the pending request. Compare the number in the MCP confirmation prompt with the one in the intended browser tab before accepting. Pending requests expire after 60 seconds. The MCP host must support form elicitation to approve a request.
 
 See [Tab connection approval](tab-approval.ko.md) (Korean) for the message flow and verification details.
+
+## Loopback TLS
+
+Set both `WEBMCP_GATE_TLS_CERT` (certificate chain path) and `WEBMCP_GATE_TLS_KEY` (private key path) in the relay environment. The certificate must include the IP SAN `127.0.0.1` and chain to an issuer trusted by the browser. Restrict filesystem access to the private key. Restart the relay and use the updated browser client. TLS enables tab approval and emits a `wgates1` connection string. An incomplete TLS configuration or unreadable certificate prevents startup.
+
+### Temporary or supplied certificate with a per-connection pin
+
+Build the optional HTTP/3 helper from this checkout using Go in
+`cmd/webmcp-gate-webtransport` (`go build -o webmcp-gate-webtransport .`).
+Set `WEBMCP_GATE_PINNED_TRANSPORT` to the executable's absolute path and
+restart the relay. This selects WebTransport on loopback UDP for that relay.
+On Windows, build and select the corresponding .exe.
+
+With this mode selected, the helper generates a seven-day ECDSA P-256 certificate
+in memory at startup. To supply your own, set both `WEBMCP_GATE_TLS_CERT` and
+`WEBMCP_GATE_TLS_KEY` to local PEM file paths. Use a currently valid P-256
+certificate with a total validity of at most 14 days. Protect the private key
+with the relay account's filesystem permissions.
+
+The user copies the `wgatep1` connection string from the selected agent session.
+It includes the leaf certificate's SHA-256 fingerprint. On the page, explicitly
+enable `allowPinnedCertificate: true` in `connectBridge` (the examples have a
+checkbox). This requires a secure context and a browser with WebTransport
+certificate hash support. A missing opt-in or mismatched fingerprint prevents
+pairing. Certificate contents and private keys stay on the relay machine.
+The same Origin check, tab-key proof and user confirmation apply after the TLS
+handshake. The helper forwards frames to the relay over a local OS pipe.

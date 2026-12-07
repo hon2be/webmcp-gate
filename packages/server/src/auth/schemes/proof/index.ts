@@ -17,6 +17,7 @@ export interface ProofConfig {
 export interface ProofVerifier extends Verifier {
     /** The code the user pastes into the page, as `wgate1.<port>.<code>`. */
     readonly code: string;
+    rotate(): void;
     /** The relay's own proof, sent first so the page can tell a real relay from a program that grabbed the port. */
     prove(text: string): string;
     /** Too many wrong proofs lately? */
@@ -36,7 +37,8 @@ export const proofFactory: AuthFactory<ProofConfig, ProofVerifier> = {
     createVerifier(config) {
         const pairing = new Pairing(config.code);
         return {
-            code: pairing.code,
+            get code() { return pairing.code; },
+            rotate() { pairing.code = pairing.newCode(); },
             prove: (text) => pairing.prove(text),
             isLocked: () => pairing.isLocked(),
             beginChallenge: (now) => pairing.beginChallenge(now),

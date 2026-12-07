@@ -23,7 +23,7 @@ In a config file: `import type { Config } from "@webmcp-gate/server";`.
 
 ## Why this one
 
-- A pairing code per session, never sent: both sides only prove they know it.
+- A five-minute, single-use pairing code per tab connection, never sent: both sides only prove they know it.
 - Allowed origins are listed one by one. No wildcard, nothing to switch off.
 - A person approves risky actions in the page, and the relay re-checks the call afterwards.
 - Thousands of tools? The agent gets `search`, `describe`, `read` and `call`.

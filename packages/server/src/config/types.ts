@@ -87,6 +87,8 @@ export interface ResolvedConfig {
     port: number;
     portRange: number;
     kinds: string[] | undefined;
+    pinnedTransport?: string;
+    tls?: { certPath: string; keyPath: string };
     requireTabApproval: boolean;
     ordering: NonNullable<Config["ordering"]>;
     callTimeoutMs: number;

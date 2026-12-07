@@ -2,10 +2,13 @@
  * WebSocket link to the browser tabs. Listens on `127.0.0.1` only and checks the origin and the pairing code.
  * Several tabs can be connected at once, each with the code pasted by a person. Every call goes to one named tab.
  */
+import { readFile } from "node:fs/promises";
+import { createServer, type Server as HttpsServer } from "node:https";
+import { startPinnedTransport } from "./pinnedTransport.ts";
 import { createPublicKey, randomBytes, randomInt, randomUUID, verify } from "node:crypto";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import {
-    CLOSE, PROTOCOL_VERSION, SOCKET_PATH, TAB_NAME, formatConnection, proofText, tabKeyProofText,
+    CLOSE, PROTOCOL_VERSION, RENEW_AFTER_MS, SOCKET_PATH, TAB_NAME, formatConnection, proofText, renewalText, tabKeyProofText,
     type BridgeMessage, type TabMessage, type TabTool,
 } from "@webmcp-gate/protocol";
 import type { BridgeApi, BridgeStatus, ResolvedConfig } from "../config/types.ts";
@@ -14,6 +17,9 @@ import { closeCodeFor, proofCredential } from "../auth/transports/ws.ts";
 
 const HELLO_TIMEOUT_MS = 5_000;
 const PAIRING_TIMEOUT_MS = 60_000;
+const CODE_LIFETIME = 5 * 60_000;
+const ACCESS_INTERVAL = 60 * 60_000;
+const MAX_ACCESS = 4 * ACCESS_INTERVAL;
 const HEARTBEAT_MS = 30_000;
 const MAX_TOOLS = 5_000;
 /** Tabs of one relay. Each can publish up to 20MB of tools, so there is a ceiling. */
@@ -97,7 +103,7 @@ interface Pending {
     release: () => void;
 }
 
-type LinkConfig = Pick<ResolvedConfig, "origins" | "port" | "portRange" | "kinds" | "ordering" | "callTimeoutMs" | "source" | "notice" | "requireTabApproval">;
+type LinkConfig = Pick<ResolvedConfig, "origins" | "port" | "portRange" | "kinds" | "ordering" | "callTimeoutMs" | "source" | "notice" | "requireTabApproval" | "tls" | "pinnedTransport">;
 
 /** Manages the tab connection. */
 export class TabLink {
@@ -107,9 +113,13 @@ export class TabLink {
     /** Registration problems, shown by `status` (stderr is rarely read). */
     readonly warnings: string[] = [];
     private server: WebSocketServer | null = null;
+    private pinned?: Awaited<ReturnType<typeof startPinnedTransport>>;
+    private https: HttpsServer | undefined;
+    private codeExpiresAt = 0;
+    private codeGeneration = 0;
     private port: number | null = null;
     private readonly connected = new Map<string, Tab>();
-    private readonly pairings = new Map<string, { origin: string; confirmation: string; expiresAt: number; confirming: boolean; finish: (approved: boolean) => void }>();
+    private readonly pairings = new Map<string, { origin: string; confirmation: string; expiresAt: number; confirming: boolean; registered: Promise<boolean>; finish: (approved: boolean) => void }>();
     private readonly pending = new Map<string, Pending>();
     /** Only lanes that have a call running or waiting. A lane is dropped when it goes idle, so this doesn't grow. */
     private readonly lanes = new Map<string, Lane>();
@@ -121,6 +131,15 @@ export class TabLink {
 
     /** Starts listening on the first free port in range. `false` when all are taken. */
     async start(): Promise<boolean> {
+        if (this.config.pinnedTransport) {
+            this.pinned = await startPinnedTransport(this.config, (socket, origin) => this.accept(socket, origin), () => { this.port = null; });
+            this.port = this.pinned.port;
+            return true;
+        }
+        if (this.config.tls) {
+            const { certPath, keyPath } = this.config.tls;
+            this.https = createServer({ cert: await readFile(certPath), key: await readFile(keyPath), minVersion: "TLSv1.2" });
+        }
         for (let offset = 0; offset < this.config.portRange; offset += 1) {
             const port = this.config.port + offset;
             const server = await this.listen(port);
@@ -136,8 +155,7 @@ export class TabLink {
     private listen(port: number): Promise<WebSocketServer | null> {
         return new Promise((resolve, reject) => {
             const server = new WebSocketServer({
-                host: "127.0.0.1",
-                port,
+                ...(this.https ? { server: this.https } : { host: "127.0.0.1", port }),
                 path: SOCKET_PATH,
                 maxPayload: MAX_PAYLOAD,
                 // a client with no Origin header (a script, not a browser page) is refused, even with the right code
@@ -145,14 +163,30 @@ export class TabLink {
             });
             server.once("listening", () => resolve(server));
             server.once("error", (error: NodeJS.ErrnoException) => {
-                if (error.code === "EADDRINUSE") resolve(null);
+                if (error.code === "EADDRINUSE") { server.close(); resolve(null); }
                 else reject(error);
             });
+            this.https?.listen(port, "127.0.0.1");
         });
     }
 
     private accept(socket: WebSocket, origin: string): void {
         let joined: Tab | null = null;
+        let generation: number;
+        let hardDeadline = 0;
+        let expiryTimer: NodeJS.Timeout | undefined;
+        let challenge: { nonce: string; expiresAt: number } | undefined;
+        const grantAccess = (tab: Tab, now: number) => {
+            const expiresAt = Math.min(now + ACCESS_INTERVAL, hardDeadline);
+            tab.principal.expiresAt = expiresAt;
+            clearTimeout(expiryTimer);
+            expiryTimer = setTimeout(() => {
+                this.dropTab(tab, "Tab authorization expired.");
+                socket.close(CLOSE.badCode, "authorization expired");
+            }, expiresAt - now);
+            this.send(socket, { type: "access", renewAfterMs: expiresAt === hardDeadline ? null : RENEW_AFTER_MS });
+        };
+        let completeRegistration: ((registered: boolean) => void) | undefined;
         let pairingId: string | undefined;
         let heartbeat: NodeJS.Timeout | undefined;
         let alive = true;
@@ -181,7 +215,9 @@ export class TabLink {
                     if (message.protocol !== PROTOCOL_VERSION) return socket.close(CLOSE.badProtocol, "protocol");
                     if (![message.kind, message.label].every((value) => value === undefined || typeof value === "string")) return socket.close(CLOSE.badMessage, "bad manifest");
                     // the proof below is a sample to guess the code against, so it is handed out sparingly
+                    if (Date.now() >= this.codeExpiresAt) return socket.close(CLOSE.badCode, "request a fresh code");
                     if (!this.proof.beginChallenge()) return socket.close(CLOSE.badCode, "locked");
+                    generation = this.codeGeneration;
                     greeting = { nonce: message.nonce, mine: randomBytes(16).toString("hex"), title: String(message.title).slice(0, 200), url: String(message.url).slice(0, 500), kind: message.kind, label: message.label };
                     // the relay proves it knows the code first
                     this.send(socket, { type: "challenge", nonce: greeting.mine, proof: this.proof.prove(proofText("relay", greeting.nonce, greeting.mine)), tabKeyOrigin: this.config.requireTabApproval ? origin : undefined });
@@ -199,6 +235,7 @@ export class TabLink {
                 // the page may have gone away while its proof was being checked
                 if (socket.readyState !== socket.OPEN) return;
                 if (this.config.requireTabApproval) {
+                    if (generation !== this.codeGeneration || Date.now() >= this.codeExpiresAt) return socket.close(CLOSE.badCode, "pairing code expired or used");
                     if (this.pairings.size >= MAX_TABS) return socket.close(1013, "too many pairing requests");
                     const id = randomUUID();
                     const used = new Set([...this.pairings.values()].map(({ confirmation }) => confirmation));
@@ -207,6 +244,7 @@ export class TabLink {
                         confirmation = String(randomInt(1_000_000)).padStart(6, "0");
                     } while (used.has(confirmation));
                     pairingId = id;
+                    const registered = new Promise<boolean>((resolve) => { completeRegistration = resolve; });
                     clearTimeout(helloTimer);
                     const approved = await new Promise<boolean>((resolve) => {
                         const finish = (approved: boolean) => {
@@ -214,9 +252,9 @@ export class TabLink {
                             this.pairings.delete(id);
                             resolve(approved && Date.now() < expiresAt);
                         };
-                        const expiresAt = Date.now() + PAIRING_TIMEOUT_MS;
-                        const timer = setTimeout(() => finish(false), PAIRING_TIMEOUT_MS);
-                        this.pairings.set(id, { origin, confirmation, expiresAt, confirming: false, finish });
+                        const expiresAt = Math.min(this.codeExpiresAt, Date.now() + PAIRING_TIMEOUT_MS);
+                        const timer = setTimeout(() => finish(false), expiresAt - Date.now());
+                        this.pairings.set(id, { origin, confirmation, expiresAt, confirming: false, registered, finish });
                         this.send(socket, { type: "pairingPending", confirmation });
                     });
                     if (socket.readyState !== socket.OPEN) return;
@@ -226,18 +264,45 @@ export class TabLink {
                 // only a page that knows the code learns why its manifest was refused
                 const manifest = this.checkManifest(greeting.kind, greeting.label);
                 if (!manifest.ok) return socket.close(CLOSE.badManifest, manifest.reason);
+                if (generation !== this.codeGeneration || Date.now() >= this.codeExpiresAt) return socket.close(CLOSE.badCode, "pairing code expired or used");
+                this.codeExpiresAt = 0;
+                this.codeGeneration++;
+                for (const pending of this.pairings.values()) pending.finish(false);
                 joined = { id: this.newId(), socket, origin, kind: manifest.kind, label: manifest.label, title: greeting.title, url: greeting.url, tools: new Map(), principal: result.principal, publicKey };
                 clearTimeout(helloTimer);
                 this.connected.set(joined.id, joined);
+                completeRegistration?.(true);
                 heartbeat = setInterval(() => {
                     if (!alive) return socket.terminate();
                     alive = false;
                     socket.ping();
                 }, HEARTBEAT_MS);
                 this.send(socket, { type: "welcome", protocol: PROTOCOL_VERSION });
+                if (publicKey) {
+                    const now = Date.now();
+                    hardDeadline = now + MAX_ACCESS;
+                    grantAccess(joined, now);
+                }
                 return;
             }
             if (!this.connected.has(joined.id)) return;
+            const now = Date.now();
+            if (now >= joined.principal.expiresAt) return socket.close(CLOSE.badCode, "authorization expired");
+            if (message.type === "renew" && joined.publicKey) {
+                if (now + ACCESS_INTERVAL <= joined.principal.expiresAt || joined.principal.expiresAt === hardDeadline) return;
+                challenge = { nonce: randomBytes(32).toString("hex"), expiresAt: Math.min(now + 30_000, joined.principal.expiresAt) };
+                this.send(socket, { type: "renewChallenge", nonce: challenge.nonce });
+                return;
+            }
+            if (message.type === "renewProof" && joined.publicKey) {
+                const pending = challenge;
+                challenge = undefined;
+                if (!pending || now >= pending.expiresAt || !verifyTabSignature(joined.publicKey, message.signature, renewalText(origin, pending.nonce))) {
+                    return socket.close(CLOSE.badCode, "invalid renewal");
+                }
+                grantAccess(joined, now);
+                return;
+            }
             if (message.type === "tools" && Array.isArray(message.tools)) {
                 const valid = message.tools.slice(0, MAX_TOOLS).filter((tool) => TOOL_NAME.test(tool?.name) && typeof tool.description === "string");
                 joined.tools = new Map(valid.map((tool) => [tool.name, tool]));
@@ -256,7 +321,9 @@ export class TabLink {
         socket.on("close", () => {
             clearTimeout(helloTimer);
             clearInterval(heartbeat);
+            clearTimeout(expiryTimer);
             if (pairingId) this.pairings.get(pairingId)?.finish(false);
+            completeRegistration?.(false);
             if (joined) this.dropTab(joined, "The tab disconnected.");
         });
     }
@@ -337,7 +404,7 @@ export class TabLink {
                 throw new Error("The pairing request expired or disconnected.");
             }
             pending.finish(approved);
-            return approved;
+            return approved && await pending.registered;
         } finally {
             pending.confirming = false;
         }
@@ -345,10 +412,15 @@ export class TabLink {
 
     /** Connection state. */
     status(): BridgeStatus {
+        if (this.port !== null && Date.now() >= this.codeExpiresAt) {
+            this.proof.rotate();
+            this.codeGeneration++;
+            this.codeExpiresAt = Date.now() + CODE_LIFETIME;
+        }
         const tabs = [...this.connected.values()].map(({ id, origin, kind, label, title, url, tools }) => ({ id, origin, kind, label, title, url, toolCount: tools.size }));
         return {
             listening: this.port !== null,
-            connection: this.port === null ? null : formatConnection(this.port, this.proof.code),
+            connection: this.port === null ? null : formatConnection(this.port, this.proof.code, Boolean(this.https), this.pinned?.pin),
             tab: tabs.length === 1 ? tabs[0] : null,
             tabs,
             pendingPairings: this.config.requireTabApproval ? [...this.pairings].map(([id, { origin }]) => ({ id, origin })) : undefined,
@@ -469,6 +541,7 @@ export class TabLink {
 
     /** Sends one call to the tab and waits for its answer. The time limit starts here, not when the call was queued. */
     private dispatch(tab: Tab, name: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+        if (Date.now() >= tab.principal.expiresAt) return Promise.reject(new Error("Tab authorization expired."));
         const id = randomUUID();
         return new Promise((resolve, reject) => {
             const cancel = (reason: string) => {
@@ -477,8 +550,8 @@ export class TabLink {
                 this.send(tab.socket, { type: "cancel", id });
                 reject(new UnknownOutcomeError(`${reason} ${UNKNOWN_OUTCOME}`));
             };
-            const timeout = this.config.callTimeoutMs;
-            const expiresAt = Date.now() + timeout;
+            const expiresAt = Math.min(Date.now() + this.config.callTimeoutMs, tab.principal.expiresAt);
+            const timeout = Math.max(0, expiresAt - Date.now());
             const onAbort = () => cancel("The call was cancelled.");
             signal?.addEventListener("abort", onAbort, { once: true });
             this.pending.set(id, {
@@ -505,5 +578,7 @@ export class TabLink {
         for (const tab of [...this.connected.values()]) this.dropTab(tab, "The relay is shutting down.");
         this.server?.clients.forEach((client) => client.terminate());
         this.server?.close();
+        this.https?.close();
+        this.pinned?.close();
     }
 }

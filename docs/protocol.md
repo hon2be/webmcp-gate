@@ -1,6 +1,8 @@
 # Tab ↔ relay messages (version 1)
 
-- Address: `ws://127.0.0.1:<port>/bridge`
+- Address: `ws://127.0.0.1:<port>/bridge` for `wgate1`, or `wss://127.0.0.1:<port>/bridge` for `wgates1`. TLS clients must validate the server certificate and IP SAN.
+- A connection string expires after five minutes. Successful registration consumes it. Request the next string from the relay to add another tab.
+- Approved tabs receive an `access` frame after welcome or renewal. After `renewAfterMs`, send `renew`, then sign the `renewChallenge` nonce using the pairing key and the protocol’s `renewalText` encoding. Return the hex signature in `renewProof`. A null delay means fresh pairing is required at the hard deadline.
 - To connect, the `Origin` must be in the allowed list and the handshake below must finish within 5 seconds.
 - **The pairing code is never sent.** A proof is `HMAC-SHA256(code, "<relay|tab>:<first nonce>:<second nonce>")` in hex.
 

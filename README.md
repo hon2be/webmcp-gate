@@ -19,7 +19,7 @@ agent ──(MCP · stdio)──▶ relay ◀──(WebSocket · 127.0.0.1)─�
 
 ## Why this one
 
-- A pairing code per session, never sent: both sides only prove they know it.
+- A five-minute, single-use pairing code per tab connection, never sent: both sides only prove they know it.
 - Allowed origins are listed one by one. No wildcard, nothing to switch off.
 - A person approves risky actions in the page, and the relay re-checks the call afterwards.
 - Thousands of tools? The agent gets `search`, `describe`, `read` and `call`.
@@ -137,7 +137,7 @@ Inside the relay and the message flow: [docs/architecture.md](docs/architecture.
 ## Safety
 
 - Listens on `127.0.0.1` only. Only the origins you list can connect.
-- A 20-character pairing code per session (about 100 bits). Wrong tries are rate-limited.
+- A single-use 20-character pairing code per tab connection (about 100 bits). Wrong tries are rate-limited.
 - Approval stays in the page. The relay re-checks the call after you approve.
 - Several tabs and several agent sessions can be connected at once. Each connection needs the code a person pasted, and when a relay has several tabs every call has to name one (`tab`, an id or a label).
 - `attach_file` is off unless you set a folder, and it stays inside it.

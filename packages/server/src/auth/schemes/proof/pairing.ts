@@ -27,7 +27,7 @@ const LIMITS = { failures: 5, challenges: 30, windowMs: 60_000 } as const;
 
 /** One session's pairing code. */
 export class Pairing {
-    readonly code: string;
+    code: string;
     private failures: number[] = [];
     private challenges: number[] = [];
 
@@ -39,10 +39,14 @@ export class Pairing {
             this.code = fixed;
             return;
         }
+        this.code = this.newCode();
+    }
+
+    newCode(): string {
         // the low 5 bits of a random byte pick one of exactly 32 letters, so no letter is likelier than another
         const chars = [...randomBytes(CODE_CHARS)].map((byte) => ALPHABET[byte & (ALPHABET_SIZE - 1)]);
         const groups = Array.from({ length: CODE_CHARS / GROUP_CHARS }, (_, index) => chars.slice(index * GROUP_CHARS, (index + 1) * GROUP_CHARS).join(""));
-        this.code = groups.join("-");
+        return groups.join("-");
     }
 
     /** Proof of knowing the code: `HMAC-SHA256(code, text)`. */
