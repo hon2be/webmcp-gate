@@ -1,3 +1,5 @@
+import type { identityForPeer } from "./identity.ts";
+export * from "./identity.ts";
 /**
  * Messages exchanged between the browser tab and the relay. See `docs/protocol.md`.
  */
@@ -40,7 +42,7 @@ export interface TabTool {
  */
 export type TabMessage =
     // `kind` and `label` are the page's own claims, the relay checks their shape (and `kind` against its config) after the proof
-    | { type: "hello"; protocol: number; nonce: string; title: string; url: string; kind?: string; label?: string }
+    | { type: "hello"; protocol: number; identityVersion?: number; nonce: string; title: string; url: string; kind?: string; label?: string }
     | { type: "auth"; proof: string; publicKey?: string; signature?: string }
     | { type: "renew" }
     | { type: "renewProof"; signature: string }
@@ -49,15 +51,9 @@ export type TabMessage =
     | { type: "result"; id: string; result?: unknown; error?: string };
 
 /** Relay → tab. The tab must not run a call after `expiresAt`. */
-export type CliIdentity = { status: "unverified" } | {
-    status: "verified"; product: "codex" | "claude-code"; method: "macos-signed-stdio-peer";
-};
-export interface AccountIdentity { provider: "OpenAI"; subject: string; expiresAt: number }
-export interface SessionIdentity { cli: CliIdentity; account?: AccountIdentity }
-
 export type BridgeMessage =
     | { type: "challenge"; nonce: string; proof: string; tabKeyOrigin?: string }
-    | { type: "pairingPending"; confirmation: string; identity?: SessionIdentity }
+    | { type: "pairingPending"; confirmation: string; identity?: ReturnType<typeof identityForPeer> }
     | { type: "welcome"; protocol: number }
     | { type: "renewChallenge"; nonce: string }
     | { type: "access"; renewAfterMs: number | null }

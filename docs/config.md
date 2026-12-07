@@ -146,3 +146,13 @@ Anthropic accounts are outside that claim. CLI and account identities can be
 enabled independently. Add a platform verifier via `CliIdentityVerifier`, or
 an issuer-backed account flow via `AccountProvider`; publish each verified
 claim with its actual provider and method.
+
+For a different OpenID Connect issuer, configure
+`WEBMCP_GATE_OIDC_ISSUER` (the exact HTTPS issuer identifier),
+`WEBMCP_GATE_OIDC_CLIENT_ID` and optionally `WEBMCP_GATE_OIDC_CALLBACK_PORT`
+(default 8765). Register the exact loopback callback described above.
+Select one issuer per relay. The OpenAI-specific settings remain supported.
+The generic adapter requires OIDC discovery, public-client authorization code
+with S256 PKCE, the openid scope, and RS256 or ES256 signed ID tokens.
+The configured issuer supplies account identity independently of the CLI publisher.
+See the [session identity wire contract](protocol.md#session-identity-v1).

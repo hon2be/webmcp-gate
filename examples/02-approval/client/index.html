@@ -70,8 +70,8 @@
                     allowPinnedCertificate: document.getElementById("allow-pin").checked,
                     signal: controller.signal,
                     onPairingPending: (number, identity) => {
-                        const cli = identity?.cli.status === "verified" ? identity.cli.product : "unverified CLI";
-                        const account = identity?.account ? "OpenAI account " + identity.account.subject : "account unverified";
+                        const cli = identity?.cli.status === "verified" ? `${identity.cli.product} (${identity.cli.publisher})` : "unverified CLI";
+                        const account = identity?.account ? identity.account.issuer + " account " + identity.account.subject : "account unverified";
                         stateEl.textContent = `Check ${number} in the approval prompt. Relay reports: ${cli}, ${account}.`;
                     },
                     onState: (state) => (stateEl.textContent = MESSAGES[state] ?? state),

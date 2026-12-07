@@ -16,7 +16,7 @@ export class MacStdioVerifier implements CliIdentityVerifier {
             const { stdout } = await promisify(execFile)(this.executable, [], { timeout: 5000, maxBuffer: 128 });
             const product = stdout.trim();
             if (product === "codex" || product === "claude-code") {
-                return { status: "verified", method: "macos-signed-stdio-peer", product };
+                return { status: "verified", publisher: product === "codex" ? "https://openai.com" : "https://anthropic.com", method: "macos-signed-stdio-peer", product };
             }
         } catch { return { status: "unverified" }; }
         return { status: "unverified" };

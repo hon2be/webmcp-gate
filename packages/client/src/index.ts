@@ -4,7 +4,7 @@
  */
 import { openPinnedTransport } from "./pinnedTransport.ts";
 import {
-    CLOSE, PROTOCOL_VERSION, RENEW_AFTER_MS, SOCKET_PATH, TAB_NAME, parseConnection, proofText, renewalText, tabKeyProofText,
+    CLOSE, PROTOCOL_VERSION, RENEW_AFTER_MS, SOCKET_PATH, TAB_NAME, parseSessionIdentity, parseConnection, proofText, renewalText, tabKeyProofText,
     type SessionIdentity, type BridgeMessage, type TabMessage, type TabTool,
 } from "@webmcp-gate/protocol";
 
@@ -203,7 +203,9 @@ export function connectBridge(options: ConnectOptions): BridgeHost {
             if (message.type === "challenge" && handshake === "waiting") return authenticate(message);
             if (message.type === "pairingPending" && handshake === "proved") {
                 if (!options.onPairingPending || !/^\d{6}$/.test(message.confirmation)) return reject();
-                options.onPairingPending(message.confirmation, message.identity);
+                const identity = parseSessionIdentity(message.identity);
+                if (message.identity !== undefined && !identity) return reject();
+                options.onPairingPending(message.confirmation, identity);
                 return;
             }
             if (message.type !== "welcome" || handshake !== "proved") return reject();
@@ -251,7 +253,7 @@ export function connectBridge(options: ConnectOptions): BridgeHost {
         let opened = false;
         current.onopen = () => {
             opened = true;
-            send({ type: "hello", protocol: PROTOCOL_VERSION, nonce, title: globalThis.document?.title ?? "", url: globalThis.location?.origin ?? "", kind: options.kind, label: options.label });
+            send({ type: "hello", identityVersion: 1, protocol: PROTOCOL_VERSION, nonce, title: globalThis.document?.title ?? "", url: globalThis.location?.origin ?? "", kind: options.kind, label: options.label });
         };
         current.onmessage = (event: { data: unknown }) => void receive(JSON.parse(String(event.data)) as BridgeMessage).catch(() => current.close(1000));
         current.onclose = (event: { code: number }) => {

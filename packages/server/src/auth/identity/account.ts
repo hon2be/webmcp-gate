@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
-import type { AccountIdentity } from "@webmcp-gate/protocol";
+import { isIdentityIssuer, type AccountIdentity } from "@webmcp-gate/protocol";
 
 const ISSUER = "https://auth.openai.com";
 const random = () => randomBytes(32).toString("base64url");
@@ -14,13 +14,13 @@ export interface AccountProvider {
     close(): void;
 }
 
-export async function verifyAccount(token: string, keys: JWTVerifyGetKey, clientId: string, nonce: string): Promise<AccountIdentity> {
-    const { payload } = await jwtVerify(token, keys, { issuer: ISSUER, audience: clientId,
+export async function verifyAccount(token: string, keys: JWTVerifyGetKey, clientId: string, nonce: string, issuer = ISSUER): Promise<AccountIdentity> {
+    const { payload } = await jwtVerify(token, keys, { issuer, audience: clientId,
         algorithms: ["RS256", "ES256"], requiredClaims: ["sub", "exp", "iat", "nonce"], maxTokenAge: "10 minutes" });
-    if (payload.nonce !== nonce || typeof payload.sub !== "string" || !payload.sub || payload.sub.length > 255 ||
+    if (payload.nonce !== nonce || typeof payload.sub !== "string" || !/^[\x21-\x7e]{1,255}$/.test(payload.sub) ||
         (payload.azp !== undefined && payload.azp !== clientId) ||
         (Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== clientId)) throw new Error("Account proof rejected.");
-    return { provider: "OpenAI", subject: payload.sub, expiresAt: payload.exp! * 1000 };
+    return { issuer, provider: issuer === ISSUER ? "OpenAI" : new URL(issuer).hostname, subject: payload.sub, expiresAt: payload.exp! * 1000 };
 }
 
 function endpoint(value: unknown): URL {
@@ -30,12 +30,14 @@ function endpoint(value: unknown): URL {
     return url;
 }
 
-export class OpenAIAccountProvider implements AccountProvider {
+export class OidcAccountProvider implements AccountProvider {
     private identity?: AccountIdentity;
     private listener?: Server;
     private active = false;
     private closed = false;
-    constructor(private readonly clientId: string, private readonly port: number) {}
+    constructor(private readonly clientId: string, private readonly port: number, private readonly issuer = ISSUER) {
+        if (!isIdentityIssuer(issuer)) throw new Error("Expected a trusted HTTPS issuer URL.");
+    }
 
     current() {
         if (this.identity && Date.now() < this.identity.expiresAt) return this.identity;
@@ -46,10 +48,10 @@ export class OpenAIAccountProvider implements AccountProvider {
         if (this.closed || this.active || this.current()) throw new Error("This session already has an active or completed sign-in.");
         this.active = true;
         try {
-            const response = await fetch(ISSUER + "/.well-known/openid-configuration", { signal: timeout(), redirect: "error" });
+            const response = await fetch(this.issuer.replace(/\/$/, "") + "/.well-known/openid-configuration", { signal: timeout(), redirect: "error" });
             if (!response.ok) throw new Error("OpenID discovery failed.");
             const metadata = await response.json();
-            if (metadata.issuer !== ISSUER || this.closed) throw new Error("OpenID issuer unavailable.");
+            if (metadata.issuer !== this.issuer || this.closed) throw new Error("OpenID issuer unavailable.");
             const authorize = endpoint(metadata.authorization_endpoint);
             const exchange = endpoint(metadata.token_endpoint);
             const keys = createRemoteJWKSet(endpoint(metadata.jwks_uri));
@@ -72,12 +74,12 @@ export class OpenAIAccountProvider implements AccountProvider {
                 used = true;
                 try {
                     const code = url.searchParams.get("code");
-                    if (!code || (url.searchParams.has("iss") && url.searchParams.get("iss") !== ISSUER)) throw new Error();
+                    if (!code || (url.searchParams.has("iss") && url.searchParams.get("iss") !== this.issuer)) throw new Error();
                     const result = await fetch(exchange, { method: "POST", signal: timeout(), redirect: "error",
                         body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier,
                             client_id: this.clientId, redirect_uri: redirect }) });
                     if (!result.ok) throw new Error();
-                    const identity = await verifyAccount((await result.json()).id_token, keys, this.clientId, nonce);
+                    const identity = await verifyAccount((await result.json()).id_token, keys, this.clientId, nonce, this.issuer);
                     if (this.closed || Date.now() >= expires || this.listener !== listener) throw new Error();
                     this.identity = identity;
                     res.end("Account verified for this relay session. You can close this window.");
@@ -97,7 +99,7 @@ export class OpenAIAccountProvider implements AccountProvider {
         } catch {
             this.listener?.close();
             this.active = false;
-            throw new Error("OpenAI sign-in could not start. Check the registered client and callback port.");
+            throw new Error("Account sign-in could not start. Check the registered client and callback port.");
         }
     }
 
