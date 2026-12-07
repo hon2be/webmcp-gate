@@ -93,3 +93,67 @@ Use this to check your HMAC and your message text. The proofs below were produce
 The key is the code as UTF-8 text, dashes included. The hex is lower case.
 
 Browsers only offer `crypto.subtle` on https pages and on `localhost`. On a plain `http` page from another host you have to bring your own HMAC-SHA256.
+
+## Session identity v1
+
+A browser implementing this extension sends `identityVersion: 1` in its
+`hello`. The relay can include `identity` in `pairingPending`; the same
+versioned object is available to the MCP host in `status.identity`. Identity
+is optional. A peer MUST use an authenticated transport before displaying
+these claims and trust the selected relay to perform the checks below.
+
+```json
+{
+  "version": 1,
+  "cli": {
+    "status": "verified",
+    "publisher": "https://anthropic.com",
+    "product": "claude-code",
+    "method": "macos-signed-stdio-peer"
+  },
+  "account": {
+    "issuer": "https://login.example.org",
+    "provider": "login.example.org",
+    "subject": "user-123",
+    "expiresAt": 2000000000000
+  }
+}
+```
+
+The example combines two independent authorities. The publisher signed the CLI;
+the account issuer authenticated a user for the relay session.
+
+| Field | Wire contract |
+| --- | --- |
+| `cli` | Always present. Send exactly `{"status":"unverified"}` when the CLI product and live connection could not both be verified. A deployment requiring CLI verification must refuse the connection. |
+| `cli.publisher` | HTTPS identifier of the verified publisher. Derive it from a trusted signing policy mapping after checking the live peer. |
+| `cli.product`, `cli.method` | Stable identifiers scoped to the publisher, 1–128 lowercase ASCII letters, digits, dots, underscores or hyphens. Start with a letter or digit. Document the evidence the method checks. A client enforcing a particular method must explicitly recognize the publisher and method. |
+| `account` | Omit when no current account proof exists. A relay requiring an account must refuse pairing without proof. |
+| `account.issuer`, `account.subject` | The exact trusted issuer identifier and case-sensitive subject together identify the account. An issuer is an HTTPS URL without credentials, query or fragment. Subject is 1–255 visible, non-space ASCII characters. |
+| `account.provider`, `account.expiresAt` | Display label (1–253 visible, non-space ASCII characters) and expiry (integer Unix milliseconds). Use the issuer for trust decisions. Discard expired claims. |
+
+An OIDC adapter MUST verify the ID token signature against the configured issuer's
+keys, exact issuer, client audience, authorized party when applicable, nonce and
+validity for this transaction. A CLI verifier MUST bind publisher evidence to the
+process that owns this connection. Never accept a tab-supplied claim or infer an
+account from a signed CLI. Credentials, authorization codes and identity tokens
+must stay out of the wire claims.
+
+Use the exported `parseSessionIdentity` for the v1 field and type checks. Reject
+malformed, expired or unknown-version evidence before displaying it. Omitted
+identity allows ordinary pairing unless the application requires identity.
+For an unversioned hello, the relay may send the original Codex/Claude Code and
+OpenAI-only identity shape when it can represent all claims exactly. Otherwise
+omit identity. An unsupported explicitly requested version receives no identity.
+A v1 implementation must never relabel a new issuer as a legacy provider.
+
+### Provider support
+
+| Provider | Signed CLI peer | Account sign-in for this relay |
+| --- | --- | --- |
+| OpenAI | Codex on macOS | Registered public Sign in with ChatGPT client |
+| Anthropic | Claude Code on macOS | No supported identity-only integration established. Claude Platform Linked billing authorizes organizational billing. |
+| Other providers | Implement and document a connection-bound verification method | Configure a compatible public OIDC client or implement an account provider satisfying the claim contract |
+
+See [Anthropic's Linked billing registration](https://platform.claude.com/docs/en/manage-claude/oauth-apps/linked-billing/set-up-your-app)
+and [OpenAI's ID token verification](https://developers.openai.com/siwc/website).

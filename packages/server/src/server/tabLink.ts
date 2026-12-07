@@ -8,7 +8,7 @@ import { startPinnedTransport } from "./pinnedTransport.ts";
 import { createPublicKey, randomBytes, randomInt, randomUUID, verify } from "node:crypto";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import {
-    CLOSE, PROTOCOL_VERSION, RENEW_AFTER_MS, SOCKET_PATH, TAB_NAME, formatConnection, proofText, renewalText, tabKeyProofText,
+    CLOSE, PROTOCOL_VERSION, RENEW_AFTER_MS, SOCKET_PATH, TAB_NAME, identityForPeer, formatConnection, proofText, renewalText, tabKeyProofText,
     type SessionIdentity, type BridgeMessage, type TabMessage, type TabTool,
 } from "@webmcp-gate/protocol";
 import type { BridgeApi, BridgeStatus, ResolvedConfig } from "../config/types.ts";
@@ -190,7 +190,7 @@ export class TabLink {
         let pairingId: string | undefined;
         let heartbeat: NodeJS.Timeout | undefined;
         let alive = true;
-        let greeting: { nonce: string; mine: string; title: string; url: string; kind: unknown; label: unknown } | null = null;
+        let greeting: { identityVersion?: number; nonce: string; mine: string; title: string; url: string; kind: unknown; label: unknown } | null = null;
         const helloTimer = setTimeout(() => socket.close(CLOSE.badMessage, "hello timeout"), HELLO_TIMEOUT_MS);
         socket.on("error", () => socket.terminate());
         socket.on("pong", () => (alive = true));
@@ -218,7 +218,7 @@ export class TabLink {
                     if (Date.now() >= this.codeExpiresAt) return socket.close(CLOSE.badCode, "request a fresh code");
                     if (!this.proof.beginChallenge()) return socket.close(CLOSE.badCode, "locked");
                     generation = this.codeGeneration;
-                    greeting = { nonce: message.nonce, mine: randomBytes(16).toString("hex"), title: String(message.title).slice(0, 200), url: String(message.url).slice(0, 500), kind: message.kind, label: message.label };
+                    greeting = { identityVersion: message.identityVersion, nonce: message.nonce, mine: randomBytes(16).toString("hex"), title: String(message.title).slice(0, 200), url: String(message.url).slice(0, 500), kind: message.kind, label: message.label };
                     // the relay proves it knows the code first
                     this.send(socket, { type: "challenge", nonce: greeting.mine, proof: this.proof.prove(proofText("relay", greeting.nonce, greeting.mine)), tabKeyOrigin: this.config.requireTabApproval ? origin : undefined });
                     return;
@@ -248,6 +248,7 @@ export class TabLink {
                     pairingId = id;
                     const registered = new Promise<boolean>((resolve) => { completeRegistration = resolve; });
                     clearTimeout(helloTimer);
+                    const wireIdentity = identityForPeer(identity, greeting.identityVersion);
                     const approved = await new Promise<boolean>((resolve) => {
                         const finish = (approved: boolean) => {
                             clearTimeout(timer);
@@ -257,7 +258,7 @@ export class TabLink {
                         const expiresAt = Math.min(this.codeExpiresAt, Date.now() + PAIRING_TIMEOUT_MS, identity?.account?.expiresAt ?? Infinity);
                         const timer = setTimeout(() => finish(false), expiresAt - Date.now());
                         this.pairings.set(id, { origin, confirmation, expiresAt, confirming: false, registered, finish });
-                        this.send(socket, { type: "pairingPending", confirmation, identity });
+                        this.send(socket, { type: "pairingPending", confirmation, identity: wireIdentity });
                     });
                     if (socket.readyState !== socket.OPEN) return;
                     if (this.requireAccount && !this.getIdentity?.().account) return socket.close(CLOSE.badCode, "operator sign-in expired");

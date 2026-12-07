@@ -5,7 +5,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 
 const { outputFiles } = await build({ entryPoints: ["packages/server/src/auth/identity/account.ts"], bundle: true,
     platform: "node", format: "esm", write: false });
-const { verifyAccount, OpenAIAccountProvider } = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"));
+const { verifyAccount, OidcAccountProvider } = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"));
 
 test("account proof must name the issuer, relay client and current session nonce", async () => {
     const key = await generateKeyPair("ES256");
@@ -22,7 +22,7 @@ test("account proof must name the issuer, relay client and current session nonce
     await assert.rejects(check(await sign({}, wrong.privateKey)));
 });
 
-test("OpenAI session login checks callback state and PKCE before publishing an account", async (t) => {
+for (const issuer of ["https://auth.openai.com", "https://tenant.example.org/team"]) test(`OIDC session login checks state and PKCE for ${issuer}`, async (t) => {
     const { createServer } = await import("node:net");
     const { once } = await import("node:events");
     const { createHash } = await import("node:crypto");
@@ -32,9 +32,8 @@ test("OpenAI session login checks callback state and PKCE before publishing an a
     const port = probe.address().port;
     await new Promise((resolve) => probe.close(resolve));
     const client = "registered-client";
-    const provider = new OpenAIAccountProvider(client, port);
+    const provider = new OidcAccountProvider(client, port, issuer);
     t.after(() => provider.close());
-    const issuer = "https://auth.openai.com";
     const { publicKey, privateKey } = await generateKeyPair("ES256");
     const network = globalThis.fetch;
     let transaction;
@@ -42,8 +41,8 @@ test("OpenAI session login checks callback state and PKCE before publishing an a
         const path = new URL(url).pathname;
         if (path.endsWith("/openid-configuration")) return Response.json({ issuer,
             authorization_endpoint: issuer + "/authorize", token_endpoint: issuer + "/token", jwks_uri: issuer + "/keys" });
-        if (path === "/keys") return Response.json({ keys: [await exportJWK(publicKey)] });
-        assert.equal(path, "/token");
+        if (path.endsWith("/keys")) return Response.json({ keys: [await exportJWK(publicKey)] });
+        assert.equal(String(url), issuer + "/token");
         assert.equal(options.body.get("redirect_uri"), transaction.get("redirect_uri"));
         assert.equal(createHash("sha256").update(options.body.get("code_verifier")).digest("base64url"), transaction.get("code_challenge"));
         const token = await new SignJWT({ nonce: transaction.get("nonce") }).setProtectedHeader({ alg: "ES256" })
@@ -60,6 +59,7 @@ test("OpenAI session login checks callback state and PKCE before publishing an a
     callback.searchParams.set("state", transaction.get("state"));
     assert.equal((await network(callback)).status, 200);
     assert.equal(provider.current().subject, "test-account");
+    assert.equal(provider.current().issuer, issuer);
     const expiry = provider.current().expiresAt;
     t.mock.method(Date, "now", () => expiry);
     assert.equal(provider.current(), undefined);

@@ -46,7 +46,7 @@ export async function createBridge(config: ResolvedConfig, identity?: { cli: Cli
     const attach = config.extras.attachFile ? await resolveAttachFile(config.extras.attachFile, config.source, true) : null;
     const attachWarning = attach && !attach.ok ? attach.warning : null;
     const notice = [config.notice, attachWarning].filter(Boolean).join(" ") || null;
-    const link = new TabLink({ ...config, notice }, identity && (() => ({ cli: identity.cli, account: identity.account?.current() })), Boolean(identity?.account));
+    const link = new TabLink({ ...config, notice }, identity && (() => ({ version: 1, cli: identity.cli, account: identity.account?.current() })), Boolean(identity?.account));
     const warnings = link.warnings;
     if (attachWarning) warnings.push(attachWarning);
     const instructions = [
@@ -62,7 +62,7 @@ export async function createBridge(config: ResolvedConfig, identity?: { cli: Cli
     registerMetaTools(server, link, config);
     const account = identity?.account;
     if (account) server.registerTool("sign_in_operator", {
-        description: "Start OpenAI account verification for this relay. Give the URL to the operator to open in their own browser.",
+        description: "Start account verification with the configured issuer for this relay. Give the URL to the operator to open in their own browser.",
     }, async () => ({ content: [{ type: "text", text: await account.begin() }] }));
     if (attach?.ok) registerAttachFile(server, link, attach.setup, config);
     if (config.tools) {

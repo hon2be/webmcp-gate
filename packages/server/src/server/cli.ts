@@ -3,7 +3,7 @@
  * stdout belongs to MCP while serving, so every log goes to stderr.
  */
 import { MacStdioVerifier } from "../auth/identity/cli.ts";
-import { OpenAIAccountProvider } from "../auth/identity/account.ts";
+import { OidcAccountProvider } from "../auth/identity/account.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { stat, writeFile } from "node:fs/promises";
@@ -69,12 +69,18 @@ const out = (text: string) => console.log(text);
 async function serve(): Promise<void> {
     const config = await loadConfig();
     const helper = process.env.WEBMCP_GATE_CLI_VERIFIER;
-    const clientId = process.env.WEBMCP_GATE_OPENAI_CLIENT_ID;
-    const callbackPort = Number(process.env.WEBMCP_GATE_OPENAI_CALLBACK_PORT ?? 8765);
-    if (clientId && (!Number.isInteger(callbackPort) || callbackPort < 1024 || callbackPort > 65535)) throw new Error("Invalid OpenAI callback port.");
+    const issuer = process.env.WEBMCP_GATE_OIDC_ISSUER;
+    const oidcClient = process.env.WEBMCP_GATE_OIDC_CLIENT_ID;
+    const openAIClient = process.env.WEBMCP_GATE_OPENAI_CLIENT_ID;
+    if ((issuer !== undefined || oidcClient !== undefined) && (!issuer || !oidcClient || openAIClient !== undefined)) {
+        throw new Error("Configure one OIDC issuer and client ID, or the OpenAI client ID.");
+    }
+    const clientId = oidcClient ?? openAIClient;
+    const callbackPort = Number((issuer ? process.env.WEBMCP_GATE_OIDC_CALLBACK_PORT : process.env.WEBMCP_GATE_OPENAI_CALLBACK_PORT) ?? 8765);
+    if (clientId && (!Number.isInteger(callbackPort) || callbackPort < 1024 || callbackPort > 65535)) throw new Error("Invalid account callback port.");
     const cli = helper ? await new MacStdioVerifier(helper).verify() : { status: "unverified" as const };
     if (helper !== undefined && cli.status !== "verified") throw new Error("Cannot verify the signed CLI and both stdio endpoints.");
-    const account = clientId ? new OpenAIAccountProvider(clientId, callbackPort) : undefined;
+    const account = clientId ? new OidcAccountProvider(clientId, callbackPort, issuer) : undefined;
     if (helper || account) {
         if (!config.tls && !config.pinnedTransport) throw new Error("Session identity requires WSS or pinned WebTransport for the browser connection.");
         config.requireTabApproval = true;

@@ -4689,7 +4689,7 @@ var require_core = __commonJS({
       errorsText(errors = this.errors, { separator = ", ", dataVar = "data" } = {}) {
         if (!errors || errors.length === 0)
           return "No errors";
-        return errors.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text, msg) => text + separator + msg);
+        return errors.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text2, msg) => text2 + separator + msg);
       }
       $dataMetaSchema(metaSchema, keywordsJsonPointers) {
         const rules = this.RULES.all;
@@ -11023,7 +11023,7 @@ var MacStdioVerifier = class {
       const { stdout } = await promisify(execFile)(this.executable, [], { timeout: 5e3, maxBuffer: 128 });
       const product = stdout.trim();
       if (product === "codex" || product === "claude-code") {
-        return { status: "verified", method: "macos-signed-stdio-peer", product };
+        return { status: "verified", publisher: product === "codex" ? "https://openai.com" : "https://anthropic.com", method: "macos-signed-stdio-peer", product };
       }
     } catch {
       return { status: "unverified" };
@@ -11771,20 +11771,61 @@ function createRemoteJWKSet(url, options) {
   });
 }
 
+// ../protocol/src/identity.ts
+var text = (value, max) => typeof value === "string" && value.length > 0 && value.length <= max && /^[\x21-\x7e]+$/.test(value);
+function isIdentityIssuer(value) {
+  if (!text(value, 2048)) return false;
+  try {
+    const url = new URL(value);
+    return value.startsWith("https://") && !/[?#\\]/.test(value) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+function identityForPeer(identity, version2) {
+  if (!identity || version2 === 1) return identity;
+  const { cli, account } = identity;
+  if (version2 !== void 0 || account && (account.issuer !== "https://auth.openai.com" || account.provider !== "OpenAI")) return;
+  if (cli.status === "verified" && (cli.method !== "macos-signed-stdio-peer" || !(cli.product === "codex" && cli.publisher === "https://openai.com" || cli.product === "claude-code" && cli.publisher === "https://anthropic.com"))) return;
+  return {
+    cli: cli.status === "verified" ? { status: cli.status, product: cli.product, method: cli.method } : cli,
+    ...account && { account: { provider: account.provider, subject: account.subject, expiresAt: account.expiresAt } }
+  };
+}
+
+// ../protocol/src/index.ts
+var PROTOCOL_VERSION = 1;
+var RENEW_AFTER_MS = 48 * 6e4;
+var SOCKET_PATH = "/bridge";
+var CLOSE = {
+  badCode: 4001,
+  badProtocol: 4002,
+  replaced: 4003,
+  badMessage: 4004,
+  /** The tab's `kind` or `label` is malformed, not allowed by the relay, or the label is taken. */
+  badManifest: 4005
+};
+var TAB_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+var proofText = (side, first, second) => `${side}:${first}:${second}`;
+var tabKeyProofText = (origin2, relayNonce, tabNonce, publicKey) => JSON.stringify(["webmcp-gate/tab-pairing", PROTOCOL_VERSION, origin2, relayNonce, tabNonce, publicKey]);
+var renewalText = (origin2, nonce) => JSON.stringify(["webmcp-gate/renew", PROTOCOL_VERSION, origin2, nonce]);
+var formatConnection = (port, code, tls = false, pin) => pin ? `wgatep${PROTOCOL_VERSION}.${port}.${code}.${pin}` : `wgate${tls ? "s" : ""}${PROTOCOL_VERSION}.${port}.${code}`;
+var CONNECTION = new RegExp(`^wgate(s?)${PROTOCOL_VERSION}\\.(\\d{2,5})\\.([0-9A-Z]{5}(?:-[0-9A-Z]{5}){3})$`);
+
 // src/auth/identity/account.ts
 var ISSUER = "https://auth.openai.com";
 var random = () => randomBytes(32).toString("base64url");
 var timeout = () => AbortSignal.timeout(1e4);
-async function verifyAccount(token, keys, clientId, nonce) {
+async function verifyAccount(token, keys, clientId, nonce, issuer = ISSUER) {
   const { payload } = await jwtVerify(token, keys, {
-    issuer: ISSUER,
+    issuer,
     audience: clientId,
     algorithms: ["RS256", "ES256"],
     requiredClaims: ["sub", "exp", "iat", "nonce"],
     maxTokenAge: "10 minutes"
   });
-  if (payload.nonce !== nonce || typeof payload.sub !== "string" || !payload.sub || payload.sub.length > 255 || payload.azp !== void 0 && payload.azp !== clientId || Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== clientId) throw new Error("Account proof rejected.");
-  return { provider: "OpenAI", subject: payload.sub, expiresAt: payload.exp * 1e3 };
+  if (payload.nonce !== nonce || typeof payload.sub !== "string" || !/^[\x21-\x7e]{1,255}$/.test(payload.sub) || payload.azp !== void 0 && payload.azp !== clientId || Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== clientId) throw new Error("Account proof rejected.");
+  return { issuer, provider: issuer === ISSUER ? "OpenAI" : new URL(issuer).hostname, subject: payload.sub, expiresAt: payload.exp * 1e3 };
 }
 function endpoint(value) {
   if (typeof value !== "string") throw new Error("Invalid OpenID metadata.");
@@ -11792,13 +11833,16 @@ function endpoint(value) {
   if (url.protocol !== "https:" || url.username || url.password || url.hash) throw new Error("Invalid OpenID endpoint.");
   return url;
 }
-var OpenAIAccountProvider = class {
-  constructor(clientId, port) {
+var OidcAccountProvider = class {
+  constructor(clientId, port, issuer = ISSUER) {
     this.clientId = clientId;
     this.port = port;
+    this.issuer = issuer;
+    if (!isIdentityIssuer(issuer)) throw new Error("Expected a trusted HTTPS issuer URL.");
   }
   clientId;
   port;
+  issuer;
   identity;
   listener;
   active = false;
@@ -11811,10 +11855,10 @@ var OpenAIAccountProvider = class {
     if (this.closed || this.active || this.current()) throw new Error("This session already has an active or completed sign-in.");
     this.active = true;
     try {
-      const response = await fetch(ISSUER + "/.well-known/openid-configuration", { signal: timeout(), redirect: "error" });
+      const response = await fetch(this.issuer.replace(/\/$/, "") + "/.well-known/openid-configuration", { signal: timeout(), redirect: "error" });
       if (!response.ok) throw new Error("OpenID discovery failed.");
       const metadata = await response.json();
-      if (metadata.issuer !== ISSUER || this.closed) throw new Error("OpenID issuer unavailable.");
+      if (metadata.issuer !== this.issuer || this.closed) throw new Error("OpenID issuer unavailable.");
       const authorize = endpoint(metadata.authorization_endpoint);
       const exchange = endpoint(metadata.token_endpoint);
       const keys = createRemoteJWKSet(endpoint(metadata.jwks_uri));
@@ -11841,7 +11885,7 @@ var OpenAIAccountProvider = class {
         used = true;
         try {
           const code = url.searchParams.get("code");
-          if (!code || url.searchParams.has("iss") && url.searchParams.get("iss") !== ISSUER) throw new Error();
+          if (!code || url.searchParams.has("iss") && url.searchParams.get("iss") !== this.issuer) throw new Error();
           const result = await fetch(exchange, {
             method: "POST",
             signal: timeout(),
@@ -11855,7 +11899,7 @@ var OpenAIAccountProvider = class {
             })
           });
           if (!result.ok) throw new Error();
-          const identity = await verifyAccount((await result.json()).id_token, keys, this.clientId, nonce);
+          const identity = await verifyAccount((await result.json()).id_token, keys, this.clientId, nonce, this.issuer);
           if (this.closed || Date.now() >= expires || this.listener !== listener) throw new Error();
           this.identity = identity;
           res.end("Account verified for this relay session. You can close this window.");
@@ -11889,7 +11933,7 @@ var OpenAIAccountProvider = class {
     } catch {
       this.listener?.close();
       this.active = false;
-      throw new Error("OpenAI sign-in could not start. Check the registered client and callback port.");
+      throw new Error("Account sign-in could not start. Check the registered client and callback port.");
     }
   }
   close() {
@@ -22107,25 +22151,6 @@ var coerce = {
 };
 var NEVER2 = INVALID;
 
-// ../protocol/src/index.ts
-var PROTOCOL_VERSION = 1;
-var RENEW_AFTER_MS = 48 * 6e4;
-var SOCKET_PATH = "/bridge";
-var CLOSE = {
-  badCode: 4001,
-  badProtocol: 4002,
-  replaced: 4003,
-  badMessage: 4004,
-  /** The tab's `kind` or `label` is malformed, not allowed by the relay, or the label is taken. */
-  badManifest: 4005
-};
-var TAB_NAME = /^[a-z][a-z0-9-]{0,31}$/;
-var proofText = (side, first, second) => `${side}:${first}:${second}`;
-var tabKeyProofText = (origin2, relayNonce, tabNonce, publicKey) => JSON.stringify(["webmcp-gate/tab-pairing", PROTOCOL_VERSION, origin2, relayNonce, tabNonce, publicKey]);
-var renewalText = (origin2, nonce) => JSON.stringify(["webmcp-gate/renew", PROTOCOL_VERSION, origin2, nonce]);
-var formatConnection = (port, code, tls = false, pin) => pin ? `wgatep${PROTOCOL_VERSION}.${port}.${code}.${pin}` : `wgate${tls ? "s" : ""}${PROTOCOL_VERSION}.${port}.${code}`;
-var CONNECTION = new RegExp(`^wgate(s?)${PROTOCOL_VERSION}\\.(\\d{2,5})\\.([0-9A-Z]{5}(?:-[0-9A-Z]{5}){3})$`);
-
 // src/config/defaults.ts
 var DEFAULT_ORIGINS = ["http://localhost:3000", "http://localhost:5173"];
 var DEFAULT_INSTRUCTIONS = [
@@ -22437,8 +22462,8 @@ function errorResult(message2) {
 }
 function textResult(value, maxChars) {
   const json = JSON.stringify(value ?? null);
-  const text = json.length > maxChars ? `${json.slice(0, maxChars)}\u2026(first ${maxChars} of ${json.length} chars. Narrow the query and retry)` : json;
-  return { isError: value?.ok === false, content: [{ type: "text", text }] };
+  const text2 = json.length > maxChars ? `${json.slice(0, maxChars)}\u2026(first ${maxChars} of ${json.length} chars. Narrow the query and retry)` : json;
+  return { isError: value?.ok === false, content: [{ type: "text", text: text2 }] };
 }
 async function respond(maxChars, work) {
   try {
@@ -26771,8 +26796,8 @@ var Pairing = class {
     return groups.join("-");
   }
   /** Proof of knowing the code: `HMAC-SHA256(code, text)`. */
-  prove(text) {
-    return createHmac("sha256", this.code).update(text).digest("hex");
+  prove(text2) {
+    return createHmac("sha256", this.code).update(text2).digest("hex");
   }
   /** Too many wrong tries lately? */
   isLocked(now = Date.now()) {
@@ -26792,10 +26817,10 @@ var Pairing = class {
     return true;
   }
   /** Is the other side's proof right? 5 wrong tries in a minute and the whole minute is refused. */
-  verify(proof, text, now = Date.now()) {
+  verify(proof, text2, now = Date.now()) {
     if (this.isLocked(now)) return false;
     const given = Buffer.from(typeof proof === "string" ? proof : "");
-    const expected = Buffer.from(this.prove(text));
+    const expected = Buffer.from(this.prove(text2));
     const ok = given.length === expected.length && timingSafeEqual(given, expected);
     if (!ok) this.failures.push(now);
     return ok;
@@ -26815,7 +26840,7 @@ var proofFactory = {
       rotate() {
         pairing.code = pairing.newCode();
       },
-      prove: (text) => pairing.prove(text),
+      prove: (text2) => pairing.prove(text2),
       isLocked: () => pairing.isLocked(),
       beginChallenge: (now) => pairing.beginChallenge(now),
       async verify(credential) {
@@ -26877,7 +26902,7 @@ var COMMANDS = {
   win32: [["clip", []]]
 };
 var UNIX = [["wl-copy", []], ["xclip", ["-selection", "clipboard"]], ["xsel", ["--clipboard", "--input"]]];
-function write(command2, args2, text) {
+function write(command2, args2, text2) {
   return new Promise((resolve5) => {
     const child = spawn(command2, args2, { stdio: ["pipe", "ignore", "ignore"] });
     const timer = setTimeout(() => {
@@ -26891,12 +26916,12 @@ function write(command2, args2, text) {
     child.on("error", () => done(false));
     child.on("exit", (code) => done(code === 0));
     child.stdin.on("error", () => done(false));
-    child.stdin.end(text);
+    child.stdin.end(text2);
   });
 }
-async function copyToClipboard(text, platform = process.platform) {
+async function copyToClipboard(text2, platform = process.platform) {
   for (const [command2, args2] of COMMANDS[platform] ?? UNIX) {
-    if (await write(command2, args2, text)) return true;
+    if (await write(command2, args2, text2)) return true;
   }
   return false;
 }
@@ -26967,8 +26992,8 @@ function registerMetaTools(server, link, config2) {
         }
         const approved = await link.confirmPairing(id, async (origin2, confirmation) => {
           const identity = link.status().identity;
-          const peer = identity?.cli.status === "verified" ? identity.cli.product : "unverified";
-          const account = identity?.account ? `OpenAI subject ${identity.account.subject}` : "unverified";
+          const peer = identity?.cli.status === "verified" ? `${identity.cli.product} (${identity.cli.publisher})` : "unverified";
+          const account = identity?.account ? `${identity.account.issuer} subject ${identity.account.subject}` : "unverified";
           const details = identity ? ` Relay session: CLI ${peer}; account ${account}.` : "";
           const answer = await server.server.elicitInput({
             mode: "form",
@@ -27178,8 +27203,8 @@ async function startPinnedTransport(config2, accept, stopped) {
 import { createPublicKey, randomBytes as randomBytes5, randomInt, randomUUID as randomUUID2, verify } from "node:crypto";
 
 // src/auth/transports/ws.ts
-function proofCredential(proof, text, origin2) {
-  return { scheme: "proof", value: typeof proof === "string" ? proof : "", context: { text, origin: origin2 } };
+function proofCredential(proof, text2, origin2) {
+  return { scheme: "proof", value: typeof proof === "string" ? proof : "", context: { text: text2, origin: origin2 } };
 }
 var closeCodeFor = (_failure) => CLOSE.badCode;
 
@@ -27198,14 +27223,14 @@ var MAX_QUEUED = 20;
 var UNKNOWN_OUTCOME = "The action may have run. Check the result in the page before trying again.";
 var UnknownOutcomeError = class extends Error {
 };
-function verifyTabSignature(publicKey, signature, text) {
+function verifyTabSignature(publicKey, signature, text2) {
   if (typeof signature !== "string" || !/^[a-f0-9]{128}$/.test(signature)) return false;
   try {
     const bytes = Buffer.from(publicKey, "base64");
     const key = createPublicKey({ key: bytes, type: "spki", format: "der" });
     if (key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") return false;
     if (key.export({ type: "spki", format: "der" }).toString("base64") !== publicKey) return false;
-    return verify("sha256", Buffer.from(text), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "hex"));
+    return verify("sha256", Buffer.from(text2), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "hex"));
   } catch {
     return false;
   }
@@ -27323,7 +27348,7 @@ var TabLink = class {
           if (Date.now() >= this.codeExpiresAt) return socket.close(CLOSE.badCode, "request a fresh code");
           if (!this.proof.beginChallenge()) return socket.close(CLOSE.badCode, "locked");
           generation = this.codeGeneration;
-          greeting = { nonce: message2.nonce, mine: randomBytes5(16).toString("hex"), title: String(message2.title).slice(0, 200), url: String(message2.url).slice(0, 500), kind: message2.kind, label: message2.label };
+          greeting = { identityVersion: message2.identityVersion, nonce: message2.nonce, mine: randomBytes5(16).toString("hex"), title: String(message2.title).slice(0, 200), url: String(message2.url).slice(0, 500), kind: message2.kind, label: message2.label };
           this.send(socket, { type: "challenge", nonce: greeting.mine, proof: this.proof.prove(proofText("relay", greeting.nonce, greeting.mine)), tabKeyOrigin: this.config.requireTabApproval ? origin2 : void 0 });
           return;
         }
@@ -27332,10 +27357,10 @@ var TabLink = class {
         if (this.config.requireTabApproval && (typeof publicKey !== "string" || publicKey.length > 256 || publicKey.length === 0)) {
           return socket.close(CLOSE.badCode, "tab key required");
         }
-        const text = publicKey ? tabKeyProofText(origin2, greeting.mine, greeting.nonce, publicKey) : proofText("tab", greeting.mine, greeting.nonce);
-        const result = await this.proof.verify(proofCredential(message2.proof, text, origin2));
+        const text2 = publicKey ? tabKeyProofText(origin2, greeting.mine, greeting.nonce, publicKey) : proofText("tab", greeting.mine, greeting.nonce);
+        const result = await this.proof.verify(proofCredential(message2.proof, text2, origin2));
         if (!result.ok) return socket.close(closeCodeFor(result.failure), "bad code");
-        if (publicKey && !verifyTabSignature(publicKey, message2.signature, text)) return socket.close(CLOSE.badCode, "bad tab signature");
+        if (publicKey && !verifyTabSignature(publicKey, message2.signature, text2)) return socket.close(CLOSE.badCode, "bad tab signature");
         if (socket.readyState !== socket.OPEN) return;
         if (this.config.requireTabApproval) {
           if (generation !== this.codeGeneration || Date.now() >= this.codeExpiresAt) return socket.close(CLOSE.badCode, "pairing code expired or used");
@@ -27353,6 +27378,7 @@ var TabLink = class {
             completeRegistration = resolve5;
           });
           clearTimeout(helloTimer);
+          const wireIdentity = identityForPeer(identity, greeting.identityVersion);
           const approved = await new Promise((resolve5) => {
             const finish = (approved2) => {
               clearTimeout(timer);
@@ -27362,7 +27388,7 @@ var TabLink = class {
             const expiresAt = Math.min(this.codeExpiresAt, Date.now() + PAIRING_TIMEOUT_MS, identity?.account?.expiresAt ?? Infinity);
             const timer = setTimeout(() => finish(false), expiresAt - Date.now());
             this.pairings.set(id, { origin: origin2, confirmation, expiresAt, confirming: false, registered, finish });
-            this.send(socket, { type: "pairingPending", confirmation, identity });
+            this.send(socket, { type: "pairingPending", confirmation, identity: wireIdentity });
           });
           if (socket.readyState !== socket.OPEN) return;
           if (this.requireAccount && !this.getIdentity?.().account) return socket.close(CLOSE.badCode, "operator sign-in expired");
@@ -27690,7 +27716,7 @@ async function createBridge(config2, identity) {
   const attach = config2.extras.attachFile ? await resolveAttachFile(config2.extras.attachFile, config2.source, true) : null;
   const attachWarning = attach && !attach.ok ? attach.warning : null;
   const notice = [config2.notice, attachWarning].filter(Boolean).join(" ") || null;
-  const link = new TabLink({ ...config2, notice }, identity && (() => ({ cli: identity.cli, account: identity.account?.current() })), Boolean(identity?.account));
+  const link = new TabLink({ ...config2, notice }, identity && (() => ({ version: 1, cli: identity.cli, account: identity.account?.current() })), Boolean(identity?.account));
   const warnings = link.warnings;
   if (attachWarning) warnings.push(attachWarning);
   const instructions = [
@@ -27706,7 +27732,7 @@ async function createBridge(config2, identity) {
   registerMetaTools(server, link, config2);
   const account = identity?.account;
   if (account) server.registerTool("sign_in_operator", {
-    description: "Start OpenAI account verification for this relay. Give the URL to the operator to open in their own browser."
+    description: "Start account verification with the configured issuer for this relay. Give the URL to the operator to open in their own browser."
   }, async () => ({ content: [{ type: "text", text: await account.begin() }] }));
   if (attach?.ok) registerAttachFile(server, link, attach.setup, config2);
   if (config2.tools) {
@@ -27763,17 +27789,23 @@ export default {
     // tools(server, bridge, z) { server.registerTool(...) },
 };
 `;
-var log = (text) => console.error(text);
-var out = (text) => console.log(text);
+var log = (text2) => console.error(text2);
+var out = (text2) => console.log(text2);
 async function serve() {
   const config2 = await loadConfig();
   const helper = process.env.WEBMCP_GATE_CLI_VERIFIER;
-  const clientId = process.env.WEBMCP_GATE_OPENAI_CLIENT_ID;
-  const callbackPort = Number(process.env.WEBMCP_GATE_OPENAI_CALLBACK_PORT ?? 8765);
-  if (clientId && (!Number.isInteger(callbackPort) || callbackPort < 1024 || callbackPort > 65535)) throw new Error("Invalid OpenAI callback port.");
+  const issuer = process.env.WEBMCP_GATE_OIDC_ISSUER;
+  const oidcClient = process.env.WEBMCP_GATE_OIDC_CLIENT_ID;
+  const openAIClient = process.env.WEBMCP_GATE_OPENAI_CLIENT_ID;
+  if ((issuer !== void 0 || oidcClient !== void 0) && (!issuer || !oidcClient || openAIClient !== void 0)) {
+    throw new Error("Configure one OIDC issuer and client ID, or the OpenAI client ID.");
+  }
+  const clientId = oidcClient ?? openAIClient;
+  const callbackPort = Number((issuer ? process.env.WEBMCP_GATE_OIDC_CALLBACK_PORT : process.env.WEBMCP_GATE_OPENAI_CALLBACK_PORT) ?? 8765);
+  if (clientId && (!Number.isInteger(callbackPort) || callbackPort < 1024 || callbackPort > 65535)) throw new Error("Invalid account callback port.");
   const cli = helper ? await new MacStdioVerifier(helper).verify() : { status: "unverified" };
   if (helper !== void 0 && cli.status !== "verified") throw new Error("Cannot verify the signed CLI and both stdio endpoints.");
-  const account = clientId ? new OpenAIAccountProvider(clientId, callbackPort) : void 0;
+  const account = clientId ? new OidcAccountProvider(clientId, callbackPort, issuer) : void 0;
   if (helper || account) {
     if (!config2.tls && !config2.pinnedTransport) throw new Error("Session identity requires WSS or pinned WebTransport for the browser connection.");
     config2.requireTabApproval = true;

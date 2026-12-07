@@ -101,8 +101,8 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
                 }
                 const approved = await link.confirmPairing(id, async (origin, confirmation) => {
                     const identity = link.status().identity;
-                    const peer = identity?.cli.status === "verified" ? identity.cli.product : "unverified";
-                    const account = identity?.account ? `OpenAI subject ${identity.account.subject}` : "unverified";
+                    const peer = identity?.cli.status === "verified" ? `${identity.cli.product} (${identity.cli.publisher})` : "unverified";
+                    const account = identity?.account ? `${identity.account.issuer} subject ${identity.account.subject}` : "unverified";
                     const details = identity ? ` Relay session: CLI ${peer}; account ${account}.` : "";
                     const answer = await server.server.elicitInput({
                         mode: "form",
