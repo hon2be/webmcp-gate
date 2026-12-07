@@ -4,7 +4,7 @@ import type { ResolvedConfig } from "./types.ts";
 export const DEFAULT_ORIGINS: readonly string[] = ["http://localhost:3000", "http://localhost:5173"];
 
 export const DEFAULT_INSTRUCTIONS = [
-    "This relay exposes the tools of a logged-in browser tab. The MCP tools here are only status, copy_connection, search, describe, read, call and ask.",
+    "This relay exposes the tools of a logged-in browser tab. The standard MCP tools are status, copy_connection, search, describe, read, call and ask.",
     "To connect, the user pastes the connection string from status into the page. It is meant for them: show it, or call copy_connection.",
     "Names like app.* are tab tool names, not MCP tools. Pass them as `name` to read or call.",
     "Use status first to check the connection, then search, describe, and read or call.",
@@ -15,6 +15,7 @@ export const DEFAULT_INSTRUCTIONS = [
 
 export const DEFAULTS: ResolvedConfig = {
     name: "webmcp-gate",
+    requireTabApproval: false,
     origins: [...DEFAULT_ORIGINS],
     instructions: DEFAULT_INSTRUCTIONS,
     port: 41357,

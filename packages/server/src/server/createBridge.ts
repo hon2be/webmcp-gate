@@ -47,10 +47,15 @@ export async function createBridge(config: ResolvedConfig): Promise<Bridge> {
     const link = new TabLink({ ...config, notice });
     const warnings = link.warnings;
     if (attachWarning) warnings.push(attachWarning);
+    const instructions = [
+        config.instructions,
+        config.requireTabApproval ? "When status lists pendingPairings, use confirm_pairing to open the user confirmation for the intended tab." : null,
+        notice ? `Setup problem: ${notice}` : null,
+    ].filter(Boolean).join("\n\n");
     const server = new McpServer(
         { name: config.name, version: VERSION },
         // the agent may never call status, so a setup problem goes where it will see it
-        { instructions: notice ? `${config.instructions}\n\nSetup problem: ${notice}` : config.instructions },
+        { instructions },
     );
     registerMetaTools(server, link, config);
     if (attach?.ok) registerAttachFile(server, link, attach.setup, config);

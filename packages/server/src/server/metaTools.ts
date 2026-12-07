@@ -12,7 +12,7 @@ import { NOT_CONNECTED, connectedTools, findTool, pinTab, respond } from "./help
 import type { CallOptions, TabLink } from "./tabLink.ts";
 
 /** Names custom tools can't take. */
-export const RESERVED_TOOL_NAMES: readonly string[] = ["status", "copy_connection", "search", "describe", "read", "call", "ask", "attach_file"];
+export const RESERVED_TOOL_NAMES: readonly string[] = ["status", "copy_connection", "confirm_pairing", "search", "describe", "read", "call", "ask", "attach_file"];
 
 const input = z.record(z.string(), z.unknown()).optional().describe("Input as shown by describe");
 const tab = z.string().optional().describe("Which connected tab: its id or label from status. Required when several are connected");
@@ -53,7 +53,7 @@ function searchable(link: TabLink, tabId?: string) {
     return tabs.flatMap(({ id, label }) => connectedTools(link, id).map((tool) => ({ tool, tab: id as string | undefined, label })));
 }
 
-export function registerMetaTools(server: McpServer, link: TabLink, config: Pick<ResolvedConfig, "maxResultChars" | "callTimeoutMs">): void {
+export function registerMetaTools(server: McpServer, link: TabLink, config: Pick<ResolvedConfig, "maxResultChars" | "callTimeoutMs" | "requireTabApproval">): void {
     const max = config.maxResultChars;
 
     server.registerTool(
@@ -85,6 +85,32 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
             return { ok: true, result: "The connection string is on the clipboard. Tell the user to paste it into the connect box of their page and press Connect." };
         }),
     );
+
+    if (config.requireTabApproval) {
+        server.registerTool(
+            "confirm_pairing",
+            {
+                description: "Opens a user confirmation for a pending browser tab from status. The user compares the number with their browser tab before approving.",
+                inputSchema: { id: z.string().uuid() },
+                annotations: { readOnlyHint: false, destructiveHint: false },
+            },
+            ({ id }, extra) => respond(max, async () => {
+                const elicitation = server.server.getClientCapabilities()?.elicitation;
+                if (!elicitation || (!elicitation.form && elicitation.url)) {
+                    throw new Error("This MCP host cannot open a form to confirm the browser tab.");
+                }
+                const approved = await link.confirmPairing(id, async (origin, confirmation) => {
+                    const answer = await server.server.elicitInput({
+                        mode: "form",
+                        message: `Connect the browser tab at ${origin} only if it shows ${confirmation}.`,
+                        requestedSchema: { type: "object", properties: {} },
+                    }, { signal: extra.signal, timeout: 60_000 });
+                    return answer.action === "accept" && !extra.signal.aborted;
+                });
+                return { approved };
+            }),
+        );
+    }
 
     server.registerTool(
         "search",

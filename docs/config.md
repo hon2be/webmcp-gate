@@ -16,6 +16,7 @@ Unknown keys are an error, so a typo doesn't silently do nothing. A problem in t
 | `port` | integer 1024-65535 | `41357` | First port to try |
 | `portRange` | integer 1-100 | `50` | Ports to try. Each agent session needs its own relay |
 | `kinds` | string[] (1-20, each `^[a-z][a-z0-9-]{0,31}$`) | none | Page kinds allowed to connect. When set, a tab must declare one as its `kind` (`connectBridge({ kind })`) or it is refused. Not set: any kind, or none |
+| `requireTabApproval` | boolean | `false` | Wait for the user to confirm each tab in the MCP host. Also enabled by `WEBMCP_GATE_REQUIRE_TAB_APPROVAL=1`. |
 | `ordering` | `tab` \| `origin` \| `relay` | `tab` | What a `call` waits for before it runs. `tab`: the earlier `call`s on the same tab. `origin`: those on any tab of the same origin. `relay`: every `call`. Use `origin` or `relay` when tabs share state, such as one backend. One at a time, in the order they were made. `read` never waits. See [Calls and ordering](architecture.md#calls-and-ordering) |
 | `callTimeoutMs` | positive integer | `120000` | Limit of one call, approval time included |
 | `maxResultChars` | positive integer | `100000` | Longer results are cut with a note |
@@ -68,3 +69,9 @@ They win over the file.
 | `webmcp-gate trust [path]` | Approves a config file as it is now |
 | `webmcp-gate check` | Prints the resolved config, trust state, and whether a port is free. Exit 1 on a notice or no free port |
 | `webmcp-gate install claude\|codex\|all [--origin <url>]... [--attach <dir>] [--source <src>] [--dry-run]` | Adds the marketplace and installs or updates the plugin. With `--origin` (repeatable, or comma separated) or `--attach` it also writes `~/webmcp-gate.config.mjs` with those values and trusts it. It refuses to touch a config in your home folder that it did not write |
+
+## Confirming a tab in the MCP host
+
+Enable `requireTabApproval` and pass `onPairingPending` to `connectBridge` to display the six-digit number in the browser. After pasting the usual connection string, ask the agent to check `status` and run `confirm_pairing` for the pending request. Compare the number in the MCP confirmation prompt with the one in the intended browser tab before accepting. Pending requests expire after 60 seconds. The MCP host must support form elicitation to approve a request.
+
+See [Tab connection approval](tab-approval.ko.md) (Korean) for the message flow and verification details.

@@ -48,6 +48,7 @@ export type TabMessage =
 /** Relay → tab. The tab must not run a call after `expiresAt`. */
 export type BridgeMessage =
     | { type: "challenge"; nonce: string; proof: string }
+    | { type: "pairingPending"; confirmation: string }
     | { type: "welcome"; protocol: number }
     | { type: "call"; id: string; name: string; input: Record<string, unknown>; expiresAt: number }
     | { type: "checked"; id: string; ok: boolean }

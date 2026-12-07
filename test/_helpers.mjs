@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import WS from "ws";
@@ -59,11 +60,12 @@ export function trustProject(project) {
  * Starts the built relay and talks MCP to it over stdio, like an agent.
  * Pass `port: null` or `origin: null` to leave that env var unset (so the config file's value shows).
  */
-export async function startAgent({ project, port, timeout = 600, origin = ORIGIN, env = {} } = {}) {
+export async function startAgent({ project, port, timeout = 600, origin = ORIGIN, env = {}, elicitation } = {}) {
     const dir = project?.dir ?? (await tempDir());
     const home = project?.home ?? (await tempDir("webmcp-gate-home-"));
     const stderr = [];
-    const client = new Client({ name: "test", version: "0" });
+    const client = new Client({ name: "test", version: "0" }, elicitation ? { capabilities: { elicitation: { form: {} } } } : undefined);
+    if (elicitation) client.setRequestHandler(ElicitRequestSchema, elicitation);
     const transport = new StdioClientTransport({
         command: process.execPath,
         args: [SERVER],

@@ -57,6 +57,7 @@
                 const host = connectBridge({
                     connection: document.getElementById("connection").value.trim(),
                     signal: controller.signal,
+                    onPairingPending: (number) => (stateEl.textContent = `Waiting for agent approval. Check that it shows ${number}.`),
                     onState: (state) => (stateEl.textContent = MESSAGES[state] ?? state),
                 });
                 for (const tool of createTools({ onCall: logCall })) await host.registerTool(tool);
