@@ -4,6 +4,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { createAuth, type Principal } from "../auth/index.ts";
+import type { CliIdentity } from "@webmcp-gate/protocol";
+import type { AccountProvider } from "../auth/identity/account.ts";
 import type { ResolvedConfig } from "../config/types.ts";
 import { registerAttachFile, resolveAttachFile } from "../extras/attachFile.ts";
 import { RESERVED_TOOL_NAMES, registerMetaTools } from "./metaTools.ts";
@@ -35,7 +37,7 @@ function guardNames(server: McpServer): McpServer {
     });
 }
 
-export async function createBridge(config: ResolvedConfig): Promise<Bridge> {
+export async function createBridge(config: ResolvedConfig, identity?: { cli: CliIdentity; account?: AccountProvider }): Promise<Bridge> {
     // the agent leg is stdio, where the process boundary is the check
     const agentAuth = createAuth("process", "stdio");
     const agent = await agentAuth.verifier.verify({ scheme: "process", value: "", context: {} });
@@ -44,7 +46,7 @@ export async function createBridge(config: ResolvedConfig): Promise<Bridge> {
     const attach = config.extras.attachFile ? await resolveAttachFile(config.extras.attachFile, config.source, true) : null;
     const attachWarning = attach && !attach.ok ? attach.warning : null;
     const notice = [config.notice, attachWarning].filter(Boolean).join(" ") || null;
-    const link = new TabLink({ ...config, notice });
+    const link = new TabLink({ ...config, notice }, identity && (() => ({ cli: identity.cli, account: identity.account?.current() })), Boolean(identity?.account));
     const warnings = link.warnings;
     if (attachWarning) warnings.push(attachWarning);
     const instructions = [
@@ -58,6 +60,10 @@ export async function createBridge(config: ResolvedConfig): Promise<Bridge> {
         { instructions },
     );
     registerMetaTools(server, link, config);
+    const account = identity?.account;
+    if (account) server.registerTool("sign_in_operator", {
+        description: "Start OpenAI account verification for this relay. Give the URL to the operator to open in their own browser.",
+    }, async () => ({ content: [{ type: "text", text: await account.begin() }] }));
     if (attach?.ok) registerAttachFile(server, link, attach.setup, config);
     if (config.tools) {
         try {

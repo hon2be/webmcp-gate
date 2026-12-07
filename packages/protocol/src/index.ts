@@ -49,9 +49,15 @@ export type TabMessage =
     | { type: "result"; id: string; result?: unknown; error?: string };
 
 /** Relay → tab. The tab must not run a call after `expiresAt`. */
+export type CliIdentity = { status: "unverified" } | {
+    status: "verified"; product: "codex" | "claude-code"; method: "macos-signed-stdio-peer";
+};
+export interface AccountIdentity { provider: "OpenAI"; subject: string; expiresAt: number }
+export interface SessionIdentity { cli: CliIdentity; account?: AccountIdentity }
+
 export type BridgeMessage =
     | { type: "challenge"; nonce: string; proof: string; tabKeyOrigin?: string }
-    | { type: "pairingPending"; confirmation: string }
+    | { type: "pairingPending"; confirmation: string; identity?: SessionIdentity }
     | { type: "welcome"; protocol: number }
     | { type: "renewChallenge"; nonce: string }
     | { type: "access"; renewAfterMs: number | null }

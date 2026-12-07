@@ -102,3 +102,47 @@ certificate hash support. A missing opt-in or mismatched fingerprint prevents
 pairing. Certificate contents and private keys stay on the relay machine.
 The same Origin check, tab-key proof and user confirmation apply after the TLS
 handshake. The helper forwards frames to the relay over a local OS pipe.
+
+### Identity shown during tab approval
+
+The relay can supply two independent claims in the second argument of
+`onPairingPending(number, identity)` and in MCP `status.identity`. Enable WSS or
+pinned WebTransport first. The browser trusts the relay it selected to perform
+these checks. Keep the relay, verifier and configuration under trusted local control.
+
+**Official CLI on macOS.** Build the local verifier:
+
+```sh
+cc -Wall -Wextra -Werror cmd/webmcp-gate-cli-identity/main.c \
+  -framework Security -framework CoreFoundation -o webmcp-gate-cli-identity
+```
+
+Set `WEBMCP_GATE_CLI_VERIFIER` to the trusted binary's absolute path. With this
+policy enabled the stdio relay fails startup unless its direct parent holds
+the matching peer endpoints for both standard streams and the live process
+passes Apple's Developer ID signature check for a supported team and signing
+identifier. Supported pairs are OpenAI (`2DC432GLL2`, `codex`) and Anthropic
+(`Q6L2SF6YDW`, `com.anthropic.claude-code`). Unrecognized wrappers, unsupported
+operating systems and inaccessible process information fail verification.
+This is a local observation at startup. It assumes an intact OS and trusted
+relay. It cannot establish exclusive ownership of duplicated file descriptors,
+the identity of the person typing, or the integrity of every subsequent action.
+
+**OpenAI account sign-in for this relay session.** Supply
+`WEBMCP_GATE_OPENAI_CLIENT_ID` for a public Sign in with ChatGPT client authorized
+for identity and registered for the exact callback
+`http://127.0.0.1:8765/callback`. Set `WEBMCP_GATE_OPENAI_CALLBACK_PORT`
+if the registration uses a different port. This provider requires public-client
+PKCE and an allowed loopback redirect. Check provisioning with OpenAI before
+enabling it. Call `sign_in_operator` and open the authorization URL yourself.
+One user can sign in per relay. The MCP host and paired tab receive the
+issuer's subject identifier and expiration; the token stays inside the relay.
+Account verification is required for tab approval when this option is enabled,
+and access ends by the verified account's expiration. Restart to switch account.
+
+The account claim identifies the OpenAI account that completed this relay's
+login. The CLI's existing subscription account, a legal identity, and
+Anthropic accounts are outside that claim. CLI and account identities can be
+enabled independently. Add a platform verifier via `CliIdentityVerifier`, or
+an issuer-backed account flow via `AccountProvider`; publish each verified
+claim with its actual provider and method.

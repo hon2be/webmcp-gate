@@ -25,6 +25,7 @@ export interface TabStatus {
 
 /** Connection state, as `status` reports it. */
 export interface BridgeStatus {
+    identity?: import("@webmcp-gate/protocol").SessionIdentity;
     listening: boolean;
     connection: string | null;
     /** The only connected tab, `null` when none or several are. */
