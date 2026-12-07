@@ -97,6 +97,8 @@ export default {
 
 설정 파일은 코드라서 `webmcp-gate trust`로 승인해야만 실행됩니다. 에이전트는 승인할 수 없습니다. 모든 항목은 [docs/config.md](docs/config.md)(영문)에 있습니다.
 
+브라우저 탭을 에이전트 화면에서 확인하고 승인하는 절차는 [탭 연결 승인 기술 문서](docs/tab-approval.ko.md)에 있습니다.
+
 ## 앱 하나를 명령 한 줄로
 
 허용할 주소와 첨부 폴더만 정하면 되는 앱은, 명령 하나가 플러그인을 설치하고 그 값으로 `~/webmcp-gate.config.mjs`를 써서 승인까지 합니다.

@@ -21235,7 +21235,7 @@ var CONNECTION = new RegExp(`^wgate${PROTOCOL_VERSION}\\.(\\d{2,5})\\.([0-9A-Z]{
 // src/config/defaults.ts
 var DEFAULT_ORIGINS = ["http://localhost:3000", "http://localhost:5173"];
 var DEFAULT_INSTRUCTIONS = [
-  "This relay exposes the tools of a logged-in browser tab. The MCP tools here are only status, copy_connection, search, describe, read, call and ask.",
+  "This relay exposes the tools of a logged-in browser tab. The standard MCP tools are status, copy_connection, search, describe, read, call and ask.",
   "To connect, the user pastes the connection string from status into the page. It is meant for them: show it, or call copy_connection.",
   "Names like app.* are tab tool names, not MCP tools. Pass them as `name` to read or call.",
   "Use status first to check the connection, then search, describe, and read or call.",
@@ -21245,6 +21245,7 @@ var DEFAULT_INSTRUCTIONS = [
 ].join("\n");
 var DEFAULTS = {
   name: "webmcp-gate",
+  requireTabApproval: false,
   origins: [...DEFAULT_ORIGINS],
   instructions: DEFAULT_INSTRUCTIONS,
   port: 41357,
@@ -21400,6 +21401,7 @@ var schema = external_exports.object({
   port: external_exports.number().int().min(1024).max(65535).optional(),
   portRange: positive.max(100).optional(),
   kinds: external_exports.array(external_exports.string().regex(TAB_NAME, "lowercase letters, digits and -, starting with a letter, 32 at most")).min(1).max(20).refine((list) => new Set(list).size === list.length, "no duplicates").optional(),
+  requireTabApproval: external_exports.boolean().optional(),
   ordering: external_exports.enum(["tab", "origin", "relay"]).optional(),
   callTimeoutMs: positive.optional(),
   maxResultChars: positive.optional(),
@@ -21423,6 +21425,7 @@ function withEnv(config2, env) {
     ...config2,
     origins: valid.length ? valid : config2.origins,
     notice: [config2.notice, warning].filter(Boolean).join(" ") || null,
+    requireTabApproval: config2.requireTabApproval || env.WEBMCP_GATE_REQUIRE_TAB_APPROVAL === "1",
     port: number3(env.WEBMCP_GATE_PORT) ?? config2.port,
     portRange: number3(env.WEBMCP_GATE_PORT_RANGE) ?? config2.portRange,
     callTimeoutMs: number3(env.WEBMCP_GATE_TIMEOUT_MS) ?? config2.callTimeoutMs
@@ -25990,7 +25993,7 @@ async function copyToClipboard(text, platform = process.platform) {
 }
 
 // src/server/metaTools.ts
-var RESERVED_TOOL_NAMES = ["status", "copy_connection", "search", "describe", "read", "call", "ask", "attach_file"];
+var RESERVED_TOOL_NAMES = ["status", "copy_connection", "confirm_pairing", "search", "describe", "read", "call", "ask", "attach_file"];
 var input = external_exports.record(external_exports.string(), external_exports.unknown()).optional().describe("Input as shown by describe");
 var tab = external_exports.string().optional().describe("Which connected tab: its id or label from status. Required when several are connected");
 var MAX_INPUT_DEPTH = 8;
@@ -26040,6 +26043,31 @@ function registerMetaTools(server, link, config2) {
       return { ok: true, result: "The connection string is on the clipboard. Tell the user to paste it into the connect box of their page and press Connect." };
     })
   );
+  if (config2.requireTabApproval) {
+    server.registerTool(
+      "confirm_pairing",
+      {
+        description: "Opens a user confirmation for a pending browser tab from status. The user compares the number with their browser tab before approving.",
+        inputSchema: { id: external_exports.string().uuid() },
+        annotations: { readOnlyHint: false, destructiveHint: false }
+      },
+      ({ id }, extra) => respond(max, async () => {
+        const elicitation = server.server.getClientCapabilities()?.elicitation;
+        if (!elicitation || !elicitation.form && elicitation.url) {
+          throw new Error("This MCP host cannot open a form to confirm the browser tab.");
+        }
+        const approved = await link.confirmPairing(id, async (origin2, confirmation) => {
+          const answer = await server.server.elicitInput({
+            mode: "form",
+            message: `Connect the browser tab at ${origin2} only if it shows ${confirmation}.`,
+            requestedSchema: { type: "object", properties: {} }
+          }, { signal: extra.signal, timeout: 6e4 });
+          return answer.action === "accept" && !extra.signal.aborted;
+        });
+        return { approved };
+      })
+    );
+  }
   server.registerTool(
     "search",
     {
@@ -26142,7 +26170,7 @@ function registerMetaTools(server, link, config2) {
 }
 
 // src/server/tabLink.ts
-import { randomBytes as randomBytes3, randomUUID } from "node:crypto";
+import { randomBytes as randomBytes3, randomInt, randomUUID } from "node:crypto";
 
 // ../../node_modules/ws/wrapper.mjs
 var import_stream = __toESM(require_stream(), 1);
@@ -26162,6 +26190,7 @@ var closeCodeFor = (_failure) => CLOSE.badCode;
 
 // src/server/tabLink.ts
 var HELLO_TIMEOUT_MS = 5e3;
+var PAIRING_TIMEOUT_MS = 6e4;
 var HEARTBEAT_MS = 3e4;
 var MAX_TOOLS = 5e3;
 var MAX_TABS = 20;
@@ -26180,6 +26209,7 @@ var TabLink = class {
   server = null;
   port = null;
   connected = /* @__PURE__ */ new Map();
+  pairings = /* @__PURE__ */ new Map();
   pending = /* @__PURE__ */ new Map();
   /** Only lanes that have a call running or waiting. A lane is dropped when it goes idle, so this doesn't grow. */
   lanes = /* @__PURE__ */ new Map();
@@ -26219,6 +26249,7 @@ var TabLink = class {
   }
   accept(socket, origin2) {
     let joined = null;
+    let pairingId;
     let heartbeat;
     let alive = true;
     let greeting = null;
@@ -26227,6 +26258,7 @@ var TabLink = class {
     socket.on("pong", () => alive = true);
     let queue = Promise.resolve();
     socket.on("message", (raw) => {
+      if (pairingId && !joined) return socket.close(CLOSE.badMessage, "waiting for approval");
       queue = queue.then(() => handle(raw)).catch(() => socket.terminate());
     });
     const handle = async (raw) => {
@@ -26237,6 +26269,7 @@ var TabLink = class {
         return socket.close(CLOSE.badMessage, "bad json");
       }
       if (!joined) {
+        if (pairingId) return socket.close(CLOSE.badMessage, "waiting for approval");
         if (!greeting) {
           if (message?.type !== "hello" || typeof message.nonce !== "string") return socket.close(CLOSE.badMessage, "hello first");
           if (message.protocol !== PROTOCOL_VERSION) return socket.close(CLOSE.badProtocol, "protocol");
@@ -26250,6 +26283,30 @@ var TabLink = class {
         const result = await this.proof.verify(proofCredential(message.proof, proofText("tab", greeting.mine, greeting.nonce), origin2));
         if (!result.ok) return socket.close(closeCodeFor(result.failure), "bad code");
         if (socket.readyState !== socket.OPEN) return;
+        if (this.config.requireTabApproval) {
+          if (this.pairings.size >= MAX_TABS) return socket.close(1013, "too many pairing requests");
+          const id = randomUUID();
+          const used = new Set([...this.pairings.values()].map(({ confirmation: confirmation2 }) => confirmation2));
+          let confirmation;
+          do {
+            confirmation = String(randomInt(1e6)).padStart(6, "0");
+          } while (used.has(confirmation));
+          pairingId = id;
+          clearTimeout(helloTimer);
+          const approved = await new Promise((resolve5) => {
+            const finish = (approved2) => {
+              clearTimeout(timer);
+              this.pairings.delete(id);
+              resolve5(approved2 && Date.now() < expiresAt);
+            };
+            const expiresAt = Date.now() + PAIRING_TIMEOUT_MS;
+            const timer = setTimeout(() => finish(false), PAIRING_TIMEOUT_MS);
+            this.pairings.set(id, { origin: origin2, confirmation, expiresAt, confirming: false, finish });
+            this.send(socket, { type: "pairingPending", confirmation });
+          });
+          if (socket.readyState !== socket.OPEN) return;
+          if (!approved) return socket.close(CLOSE.badCode, "pairing not approved");
+        }
         if (this.connected.size >= MAX_TABS) return socket.close(1013, "too many tabs");
         const manifest = this.checkManifest(greeting.kind, greeting.label);
         if (!manifest.ok) return socket.close(CLOSE.badManifest, manifest.reason);
@@ -26282,6 +26339,7 @@ var TabLink = class {
     socket.on("close", () => {
       clearTimeout(helloTimer);
       clearInterval(heartbeat);
+      if (pairingId) this.pairings.get(pairingId)?.finish(false);
       if (joined) this.dropTab(joined, "The tab disconnected.");
     });
   }
@@ -26341,6 +26399,22 @@ var TabLink = class {
   send(socket, message) {
     socket.send(JSON.stringify(message));
   }
+  async confirmPairing(id, confirm) {
+    const pending = this.pairings.get(id);
+    if (!pending || Date.now() >= pending.expiresAt) throw new Error("The pairing request expired or disconnected.");
+    if (pending.confirming) throw new Error("A confirmation for this tab is already open.");
+    pending.confirming = true;
+    try {
+      const approved = await confirm(pending.origin, pending.confirmation);
+      if (this.pairings.get(id) !== pending || Date.now() >= pending.expiresAt) {
+        throw new Error("The pairing request expired or disconnected.");
+      }
+      pending.finish(approved);
+      return approved;
+    } finally {
+      pending.confirming = false;
+    }
+  }
   /** Connection state. */
   status() {
     const tabs = [...this.connected.values()].map(({ id, origin: origin2, kind, label, title, url, tools }) => ({ id, origin: origin2, kind, label, title, url, toolCount: tools.size }));
@@ -26349,6 +26423,7 @@ var TabLink = class {
       connection: this.port === null ? null : formatConnection(this.port, this.proof.code),
       tab: tabs.length === 1 ? tabs[0] : null,
       tabs,
+      pendingPairings: this.config.requireTabApproval ? [...this.pairings].map(([id, { origin: origin2 }]) => ({ id, origin: origin2 })) : void 0,
       origins: this.config.origins,
       config: this.config.source,
       notice: this.config.notice,
@@ -26489,6 +26564,7 @@ var TabLink = class {
   }
   /** Shuts down. */
   close() {
+    for (const pending of this.pairings.values()) pending.finish(false);
     for (const tab2 of [...this.connected.values()]) this.dropTab(tab2, "The relay is shutting down.");
     this.server?.clients.forEach((client) => client.terminate());
     this.server?.close();
@@ -26518,12 +26594,15 @@ async function createBridge(config2) {
   const link = new TabLink({ ...config2, notice });
   const warnings = link.warnings;
   if (attachWarning) warnings.push(attachWarning);
+  const instructions = [
+    config2.instructions,
+    config2.requireTabApproval ? "When status lists pendingPairings, use confirm_pairing to open the user confirmation for the intended tab." : null,
+    notice ? `Setup problem: ${notice}` : null
+  ].filter(Boolean).join("\n\n");
   const server = new McpServer(
     { name: config2.name, version: VERSION },
     // the agent may never call status, so a setup problem goes where it will see it
-    { instructions: notice ? `${config2.instructions}
-
-Setup problem: ${notice}` : config2.instructions }
+    { instructions }
   );
   registerMetaTools(server, link, config2);
   if (attach?.ok) registerAttachFile(server, link, attach.setup, config2);

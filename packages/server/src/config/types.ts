@@ -31,6 +31,7 @@ export interface BridgeStatus {
     tab: TabStatus | null;
     /** Every connected tab. */
     tabs: TabStatus[];
+    pendingPairings?: { id: string; origin: string }[];
     origins: string[];
     /** Config file in use, `null` for defaults. */
     config: string | null;
@@ -62,6 +63,7 @@ export interface Config {
     portRange?: number;
     /** Page kinds allowed to connect. When set, a tab must declare one of these as its `kind` or it is refused. */
     kinds?: string[];
+    requireTabApproval?: boolean;
     /**
      * What a `call` waits for before it runs: `tab` (default) the calls on the same tab, `origin` the calls on any tab of
      * the same origin, `relay` every call. Use `origin` or `relay` when tabs share state, such as one backend. `read` never waits.
@@ -85,6 +87,7 @@ export interface ResolvedConfig {
     port: number;
     portRange: number;
     kinds: string[] | undefined;
+    requireTabApproval: boolean;
     ordering: NonNullable<Config["ordering"]>;
     callTimeoutMs: number;
     maxResultChars: number;
