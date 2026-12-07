@@ -2,10 +2,10 @@
  * WebSocket link to the browser tabs. Listens on `127.0.0.1` only and checks the origin and the pairing code.
  * Several tabs can be connected at once, each with the code pasted by a person. Every call goes to one named tab.
  */
-import { randomBytes, randomInt, randomUUID } from "node:crypto";
+import { createPublicKey, randomBytes, randomInt, randomUUID, verify } from "node:crypto";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import {
-    CLOSE, PROTOCOL_VERSION, SOCKET_PATH, TAB_NAME, formatConnection, proofText,
+    CLOSE, PROTOCOL_VERSION, SOCKET_PATH, TAB_NAME, formatConnection, proofText, tabKeyProofText,
     type BridgeMessage, type TabMessage, type TabTool,
 } from "@webmcp-gate/protocol";
 import type { BridgeApi, BridgeStatus, ResolvedConfig } from "../config/types.ts";
@@ -30,6 +30,19 @@ const UNKNOWN_OUTCOME = "The action may have run. Check the result in the page b
 /** A call that was sent and may or may not have run (timeout, cancel, tab gone). Calls queued behind it are not sent. */
 class UnknownOutcomeError extends Error {}
 
+function verifyTabSignature(publicKey: string, signature: unknown, text: string): boolean {
+    if (typeof signature !== "string" || !/^[a-f0-9]{128}$/.test(signature)) return false;
+    try {
+        const bytes = Buffer.from(publicKey, "base64");
+        const key = createPublicKey({ key: bytes, type: "spki", format: "der" });
+        if (key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") return false;
+        if (key.export({ type: "spki", format: "der" }).toString("base64") !== publicKey) return false;
+        return verify("sha256", Buffer.from(text), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "hex"));
+    } catch {
+        return false;
+    }
+}
+
 interface Tab {
     /** A UUID, so an old id can't reach a new window and ids of different relays never match. */
     id: string;
@@ -43,6 +56,7 @@ interface Tab {
     tools: Map<string, TabTool>;
     /** Who the page proved to be. */
     principal: Principal;
+    publicKey?: string;
 }
 
 /** Ordered calls that wait for each other: one lane per tab, per origin, or for the whole relay (`ordering`). */
@@ -170,12 +184,18 @@ export class TabLink {
                     if (!this.proof.beginChallenge()) return socket.close(CLOSE.badCode, "locked");
                     greeting = { nonce: message.nonce, mine: randomBytes(16).toString("hex"), title: String(message.title).slice(0, 200), url: String(message.url).slice(0, 500), kind: message.kind, label: message.label };
                     // the relay proves it knows the code first
-                    this.send(socket, { type: "challenge", nonce: greeting.mine, proof: this.proof.prove(proofText("relay", greeting.nonce, greeting.mine)) });
+                    this.send(socket, { type: "challenge", nonce: greeting.mine, proof: this.proof.prove(proofText("relay", greeting.nonce, greeting.mine)), tabKeyOrigin: this.config.requireTabApproval ? origin : undefined });
                     return;
                 }
                 if (message?.type !== "auth") return socket.close(CLOSE.badMessage, "auth expected");
-                const result = await this.proof.verify(proofCredential(message.proof, proofText("tab", greeting.mine, greeting.nonce), origin));
+                const publicKey = this.config.requireTabApproval ? message.publicKey : undefined;
+                if (this.config.requireTabApproval && (typeof publicKey !== "string" || publicKey.length > 256 || publicKey.length === 0)) {
+                    return socket.close(CLOSE.badCode, "tab key required");
+                }
+                const text = publicKey ? tabKeyProofText(origin, greeting.mine, greeting.nonce, publicKey) : proofText("tab", greeting.mine, greeting.nonce);
+                const result = await this.proof.verify(proofCredential(message.proof, text, origin));
                 if (!result.ok) return socket.close(closeCodeFor(result.failure), "bad code");
+                if (publicKey && !verifyTabSignature(publicKey, message.signature, text)) return socket.close(CLOSE.badCode, "bad tab signature");
                 // the page may have gone away while its proof was being checked
                 if (socket.readyState !== socket.OPEN) return;
                 if (this.config.requireTabApproval) {
@@ -206,7 +226,7 @@ export class TabLink {
                 // only a page that knows the code learns why its manifest was refused
                 const manifest = this.checkManifest(greeting.kind, greeting.label);
                 if (!manifest.ok) return socket.close(CLOSE.badManifest, manifest.reason);
-                joined = { id: this.newId(), socket, origin, kind: manifest.kind, label: manifest.label, title: greeting.title, url: greeting.url, tools: new Map(), principal: result.principal };
+                joined = { id: this.newId(), socket, origin, kind: manifest.kind, label: manifest.label, title: greeting.title, url: greeting.url, tools: new Map(), principal: result.principal, publicKey };
                 clearTimeout(helloTimer);
                 this.connected.set(joined.id, joined);
                 heartbeat = setInterval(() => {

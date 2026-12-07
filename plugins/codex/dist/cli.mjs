@@ -21229,6 +21229,7 @@ var CLOSE = {
 };
 var TAB_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 var proofText = (side, first, second) => `${side}:${first}:${second}`;
+var tabKeyProofText = (origin2, relayNonce, tabNonce, publicKey) => JSON.stringify(["webmcp-gate/tab-pairing", PROTOCOL_VERSION, origin2, relayNonce, tabNonce, publicKey]);
 var formatConnection = (port, code) => `wgate${PROTOCOL_VERSION}.${port}.${code}`;
 var CONNECTION = new RegExp(`^wgate${PROTOCOL_VERSION}\\.(\\d{2,5})\\.([0-9A-Z]{5}(?:-[0-9A-Z]{5}){3})$`);
 
@@ -26170,7 +26171,7 @@ function registerMetaTools(server, link, config2) {
 }
 
 // src/server/tabLink.ts
-import { randomBytes as randomBytes3, randomInt, randomUUID } from "node:crypto";
+import { createPublicKey, randomBytes as randomBytes3, randomInt, randomUUID, verify } from "node:crypto";
 
 // ../../node_modules/ws/wrapper.mjs
 var import_stream = __toESM(require_stream(), 1);
@@ -26200,6 +26201,18 @@ var MAX_QUEUED = 20;
 var UNKNOWN_OUTCOME = "The action may have run. Check the result in the page before trying again.";
 var UnknownOutcomeError = class extends Error {
 };
+function verifyTabSignature(publicKey, signature, text) {
+  if (typeof signature !== "string" || !/^[a-f0-9]{128}$/.test(signature)) return false;
+  try {
+    const bytes = Buffer.from(publicKey, "base64");
+    const key = createPublicKey({ key: bytes, type: "spki", format: "der" });
+    if (key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") return false;
+    if (key.export({ type: "spki", format: "der" }).toString("base64") !== publicKey) return false;
+    return verify("sha256", Buffer.from(text), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "hex"));
+  } catch {
+    return false;
+  }
+}
 var TabLink = class {
   auth = createAuth("proof", "websocket", { onRevoke: (principal) => this.dropPrincipal(principal) });
   /** The pairing code and the relay's side of the handshake. */
@@ -26276,12 +26289,18 @@ var TabLink = class {
           if (![message.kind, message.label].every((value) => value === void 0 || typeof value === "string")) return socket.close(CLOSE.badMessage, "bad manifest");
           if (!this.proof.beginChallenge()) return socket.close(CLOSE.badCode, "locked");
           greeting = { nonce: message.nonce, mine: randomBytes3(16).toString("hex"), title: String(message.title).slice(0, 200), url: String(message.url).slice(0, 500), kind: message.kind, label: message.label };
-          this.send(socket, { type: "challenge", nonce: greeting.mine, proof: this.proof.prove(proofText("relay", greeting.nonce, greeting.mine)) });
+          this.send(socket, { type: "challenge", nonce: greeting.mine, proof: this.proof.prove(proofText("relay", greeting.nonce, greeting.mine)), tabKeyOrigin: this.config.requireTabApproval ? origin2 : void 0 });
           return;
         }
         if (message?.type !== "auth") return socket.close(CLOSE.badMessage, "auth expected");
-        const result = await this.proof.verify(proofCredential(message.proof, proofText("tab", greeting.mine, greeting.nonce), origin2));
+        const publicKey = this.config.requireTabApproval ? message.publicKey : void 0;
+        if (this.config.requireTabApproval && (typeof publicKey !== "string" || publicKey.length > 256 || publicKey.length === 0)) {
+          return socket.close(CLOSE.badCode, "tab key required");
+        }
+        const text = publicKey ? tabKeyProofText(origin2, greeting.mine, greeting.nonce, publicKey) : proofText("tab", greeting.mine, greeting.nonce);
+        const result = await this.proof.verify(proofCredential(message.proof, text, origin2));
         if (!result.ok) return socket.close(closeCodeFor(result.failure), "bad code");
+        if (publicKey && !verifyTabSignature(publicKey, message.signature, text)) return socket.close(CLOSE.badCode, "bad tab signature");
         if (socket.readyState !== socket.OPEN) return;
         if (this.config.requireTabApproval) {
           if (this.pairings.size >= MAX_TABS) return socket.close(1013, "too many pairing requests");
@@ -26310,7 +26329,7 @@ var TabLink = class {
         if (this.connected.size >= MAX_TABS) return socket.close(1013, "too many tabs");
         const manifest = this.checkManifest(greeting.kind, greeting.label);
         if (!manifest.ok) return socket.close(CLOSE.badManifest, manifest.reason);
-        joined = { id: this.newId(), socket, origin: origin2, kind: manifest.kind, label: manifest.label, title: greeting.title, url: greeting.url, tools: /* @__PURE__ */ new Map(), principal: result.principal };
+        joined = { id: this.newId(), socket, origin: origin2, kind: manifest.kind, label: manifest.label, title: greeting.title, url: greeting.url, tools: /* @__PURE__ */ new Map(), principal: result.principal, publicKey };
         clearTimeout(helloTimer);
         this.connected.set(joined.id, joined);
         heartbeat = setInterval(() => {

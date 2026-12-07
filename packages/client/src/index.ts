@@ -3,7 +3,7 @@
  * only has to point its tool registration at this instead.
  */
 import {
-    CLOSE, PROTOCOL_VERSION, SOCKET_PATH, TAB_NAME, parseConnection, proofText,
+    CLOSE, PROTOCOL_VERSION, SOCKET_PATH, TAB_NAME, parseConnection, proofText, tabKeyProofText,
     type BridgeMessage, type TabMessage, type TabTool,
 } from "@webmcp-gate/protocol";
 
@@ -173,10 +173,20 @@ export function connectBridge(options: ConnectOptions): BridgeHost {
         handshake = "proving";
         // if the relay can't prove it knows the code, send nothing and hang up
         if (message.proof !== (await prove(target.code, proofText("relay", nonce, message.nonce)))) return reject();
-        const proof = await prove(target.code, proofText("tab", message.nonce, nonce));
+        let auth: Extract<TabMessage, { type: "auth" }>;
+        if (message.tabKeyOrigin !== undefined) {
+            const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+            const spki = await crypto.subtle.exportKey("spki", keys.publicKey);
+            const publicKey = btoa(String.fromCharCode(...new Uint8Array(spki)));
+            const text = tabKeyProofText(message.tabKeyOrigin, message.nonce, nonce, publicKey);
+            const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, keys.privateKey, new TextEncoder().encode(text));
+            auth = { type: "auth", proof: await prove(target.code, text), publicKey, signature: toHex(signature) };
+        } else {
+            auth = { type: "auth", proof: await prove(target.code, proofText("tab", message.nonce, nonce)) };
+        }
         if (rejected || closed) return;
         handshake = "proved";
-        send({ type: "auth", proof });
+        send(auth);
     };
 
     const receive = async (message: BridgeMessage) => {
