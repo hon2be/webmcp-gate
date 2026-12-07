@@ -9529,7 +9529,7 @@ var require_websocket = __commonJS({
     var net = __require("net");
     var querystring = __require("querystring");
     var tls = __require("tls");
-    var { randomBytes: randomBytes4, createHash: createHash2 } = __require("crypto");
+    var { randomBytes: randomBytes5, createHash: createHash2 } = __require("crypto");
     var { Duplex, Readable } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -10083,7 +10083,7 @@ var require_websocket = __commonJS({
         }
       }
       const defaultPort = isSecure ? 443 : 80;
-      const key = randomBytes4(16).toString("base64");
+      const key = randomBytes5(16).toString("base64");
       const request = isSecure ? https.request : http.request;
       const protocolSet = /* @__PURE__ */ new Set();
       let perMessageDeflate;
@@ -11012,7 +11012,7 @@ var require_websocket_server = __commonJS({
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { stat as stat3, writeFile as writeFile4 } from "node:fs/promises";
-import { dirname as dirname4, join as join5, resolve as resolve4 } from "node:path";
+import { dirname as dirname4, join as join6, resolve as resolve4 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // ../../node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
@@ -21232,7 +21232,7 @@ var TAB_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 var proofText = (side, first, second) => `${side}:${first}:${second}`;
 var tabKeyProofText = (origin2, relayNonce, tabNonce, publicKey) => JSON.stringify(["webmcp-gate/tab-pairing", PROTOCOL_VERSION, origin2, relayNonce, tabNonce, publicKey]);
 var renewalText = (origin2, nonce) => JSON.stringify(["webmcp-gate/renew", PROTOCOL_VERSION, origin2, nonce]);
-var formatConnection = (port, code, tls = false) => `wgate${tls ? "s" : ""}${PROTOCOL_VERSION}.${port}.${code}`;
+var formatConnection = (port, code, tls = false, pin) => pin ? `wgatep${PROTOCOL_VERSION}.${port}.${code}.${pin}` : `wgate${tls ? "s" : ""}${PROTOCOL_VERSION}.${port}.${code}`;
 var CONNECTION = new RegExp(`^wgate(s?)${PROTOCOL_VERSION}\\.(\\d{2,5})\\.([0-9A-Z]{5}(?:-[0-9A-Z]{5}){3})$`);
 
 // src/config/defaults.ts
@@ -21431,10 +21431,11 @@ function withEnv(config2, env) {
   }
   return {
     ...config2,
+    pinnedTransport: env.WEBMCP_GATE_PINNED_TRANSPORT || void 0,
     tls: certPath && keyPath ? { certPath, keyPath } : void 0,
     origins: valid.length ? valid : config2.origins,
     notice: [config2.notice, warning].filter(Boolean).join(" ") || null,
-    requireTabApproval: Boolean(certPath) || config2.requireTabApproval || env.WEBMCP_GATE_REQUIRE_TAB_APPROVAL === "1",
+    requireTabApproval: Boolean(env.WEBMCP_GATE_PINNED_TRANSPORT || certPath) || config2.requireTabApproval || env.WEBMCP_GATE_REQUIRE_TAB_APPROVAL === "1",
     port: number3(env.WEBMCP_GATE_PORT) ?? config2.port,
     portRange: number3(env.WEBMCP_GATE_PORT_RANGE) ?? config2.portRange,
     callTimeoutMs: number3(env.WEBMCP_GATE_TIMEOUT_MS) ?? config2.callTimeoutMs
@@ -26188,8 +26189,17 @@ function registerMetaTools(server, link, config2) {
 
 // src/server/tabLink.ts
 import { readFile as readFile4 } from "node:fs/promises";
-import { createServer } from "node:https";
-import { createPublicKey, randomBytes as randomBytes3, randomInt, randomUUID, verify } from "node:crypto";
+import { createServer as createServer2 } from "node:https";
+
+// src/server/pinnedTransport.ts
+import { spawn as spawn2 } from "node:child_process";
+import { randomBytes as randomBytes3, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, rm as rm2 } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join as join5 } from "node:path";
+import { createInterface } from "node:readline";
 
 // ../../node_modules/ws/wrapper.mjs
 var import_stream = __toESM(require_stream(), 1);
@@ -26200,6 +26210,77 @@ var import_sender = __toESM(require_sender(), 1);
 var import_subprotocol = __toESM(require_subprotocol(), 1);
 var import_websocket = __toESM(require_websocket(), 1);
 var import_websocket_server = __toESM(require_websocket_server(), 1);
+
+// src/server/pinnedTransport.ts
+async function startPinnedTransport(config2, accept, stopped) {
+  const directory = await mkdtemp(join5(tmpdir(), "wgate-"));
+  const pipe2 = process.platform === "win32" ? `\\\\.\\pipe\\wgate-${randomUUID()}` : join5(directory, "s");
+  const secret = randomBytes3(32).toString("hex");
+  const ipc = createServer();
+  const server = new import_websocket_server.default({
+    server: ipc,
+    path: "/bridge",
+    maxPayload: 20 * 1024 * 1024,
+    verifyClient: ({ req, origin: origin2 }) => req.headers["x-bridge-secret"] === secret && config2.origins.includes(origin2)
+  });
+  server.on("connection", (socket, request) => accept(socket, request.headers.origin ?? ""));
+  let terminate = () => {
+  };
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    terminate();
+    for (const socket of server.clients) socket.terminate();
+    server.close();
+    ipc.close(() => {
+      void rm2(directory, { recursive: true, force: true }).catch(() => {
+      });
+    });
+    stopped();
+  };
+  try {
+    const listening = once(ipc, "listening");
+    ipc.listen(pipe2);
+    await listening;
+    const child = spawn2(config2.pinnedTransport, [], { stdio: ["pipe", "pipe", "inherit"] });
+    terminate = () => {
+      child.stdin.end();
+      child.kill();
+    };
+    const lines = createInterface({ input: child.stdout });
+    const ready = new Promise((resolve5, reject) => {
+      const timer = setTimeout(() => reject(new Error("WebTransport helper startup timed out.")), 1e4);
+      const fail2 = () => {
+        clearTimeout(timer);
+        reject(new Error("WebTransport helper failed. Check the helper path and certificate settings."));
+        close();
+      };
+      child.stdin.on("error", fail2);
+      child.once("error", fail2);
+      child.once("exit", fail2);
+      lines.once("line", (line) => {
+        clearTimeout(timer);
+        try {
+          const info2 = JSON.parse(line);
+          if (!Number.isInteger(info2.port) || info2.port < 1 || info2.port > 65535 || !/^[a-f0-9]{64}$/.test(info2.pin)) throw new Error("Invalid helper address.");
+          resolve5(info2);
+        } catch (error2) {
+          reject(error2);
+        }
+      });
+    });
+    child.stdin.write(JSON.stringify({ pipe: pipe2, secret, origins: config2.origins, port: config2.port, portRange: config2.portRange, ...config2.tls }) + "\n");
+    const info = await ready;
+    return { ...info, close };
+  } catch (error2) {
+    close();
+    throw error2;
+  }
+}
+
+// src/server/tabLink.ts
+import { createPublicKey, randomBytes as randomBytes4, randomInt, randomUUID as randomUUID2, verify } from "node:crypto";
 
 // src/auth/transports/ws.ts
 function proofCredential(proof, text, origin2) {
@@ -26241,6 +26322,7 @@ var TabLink = class {
   /** Registration problems, shown by `status` (stderr is rarely read). */
   warnings = [];
   server = null;
+  pinned;
   https;
   codeExpiresAt = 0;
   codeGeneration = 0;
@@ -26256,9 +26338,16 @@ var TabLink = class {
   }
   /** Starts listening on the first free port in range. `false` when all are taken. */
   async start() {
+    if (this.config.pinnedTransport) {
+      this.pinned = await startPinnedTransport(this.config, (socket, origin2) => this.accept(socket, origin2), () => {
+        this.port = null;
+      });
+      this.port = this.pinned.port;
+      return true;
+    }
     if (this.config.tls) {
       const { certPath, keyPath } = this.config.tls;
-      this.https = createServer({ cert: await readFile4(certPath), key: await readFile4(keyPath), minVersion: "TLSv1.2" });
+      this.https = createServer2({ cert: await readFile4(certPath), key: await readFile4(keyPath), minVersion: "TLSv1.2" });
     }
     for (let offset = 0; offset < this.config.portRange; offset += 1) {
       const port = this.config.port + offset;
@@ -26335,7 +26424,7 @@ var TabLink = class {
           if (Date.now() >= this.codeExpiresAt) return socket.close(CLOSE.badCode, "request a fresh code");
           if (!this.proof.beginChallenge()) return socket.close(CLOSE.badCode, "locked");
           generation = this.codeGeneration;
-          greeting = { nonce: message.nonce, mine: randomBytes3(16).toString("hex"), title: String(message.title).slice(0, 200), url: String(message.url).slice(0, 500), kind: message.kind, label: message.label };
+          greeting = { nonce: message.nonce, mine: randomBytes4(16).toString("hex"), title: String(message.title).slice(0, 200), url: String(message.url).slice(0, 500), kind: message.kind, label: message.label };
           this.send(socket, { type: "challenge", nonce: greeting.mine, proof: this.proof.prove(proofText("relay", greeting.nonce, greeting.mine)), tabKeyOrigin: this.config.requireTabApproval ? origin2 : void 0 });
           return;
         }
@@ -26352,7 +26441,7 @@ var TabLink = class {
         if (this.config.requireTabApproval) {
           if (generation !== this.codeGeneration || Date.now() >= this.codeExpiresAt) return socket.close(CLOSE.badCode, "pairing code expired or used");
           if (this.pairings.size >= MAX_TABS) return socket.close(1013, "too many pairing requests");
-          const id = randomUUID();
+          const id = randomUUID2();
           const used = new Set([...this.pairings.values()].map(({ confirmation: confirmation2 }) => confirmation2));
           let confirmation;
           do {
@@ -26406,7 +26495,7 @@ var TabLink = class {
       if (now >= joined.principal.expiresAt) return socket.close(CLOSE.badCode, "authorization expired");
       if (message.type === "renew" && joined.publicKey) {
         if (now + ACCESS_INTERVAL <= joined.principal.expiresAt || joined.principal.expiresAt === hardDeadline) return;
-        challenge = { nonce: randomBytes3(32).toString("hex"), expiresAt: Math.min(now + 3e4, joined.principal.expiresAt) };
+        challenge = { nonce: randomBytes4(32).toString("hex"), expiresAt: Math.min(now + 3e4, joined.principal.expiresAt) };
         this.send(socket, { type: "renewChallenge", nonce: challenge.nonce });
         return;
       }
@@ -26444,8 +26533,8 @@ var TabLink = class {
   }
   /** A UUID no connected tab has. A repeat is astronomically unlikely, the loop makes it impossible. */
   newId() {
-    let id = randomUUID();
-    while (this.connected.has(id)) id = randomUUID();
+    let id = randomUUID2();
+    while (this.connected.has(id)) id = randomUUID2();
     return id;
   }
   /** Shape of `kind` and `label`, `kind` against the config's list, and the label against the tabs already connected. */
@@ -26524,7 +26613,7 @@ var TabLink = class {
     const tabs = [...this.connected.values()].map(({ id, origin: origin2, kind, label, title, url, tools }) => ({ id, origin: origin2, kind, label, title, url, toolCount: tools.size }));
     return {
       listening: this.port !== null,
-      connection: this.port === null ? null : formatConnection(this.port, this.proof.code, Boolean(this.https)),
+      connection: this.port === null ? null : formatConnection(this.port, this.proof.code, Boolean(this.https), this.pinned?.pin),
       tab: tabs.length === 1 ? tabs[0] : null,
       tabs,
       pendingPairings: this.config.requireTabApproval ? [...this.pairings].map(([id, { origin: origin2 }]) => ({ id, origin: origin2 })) : void 0,
@@ -26636,7 +26725,7 @@ var TabLink = class {
   /** Sends one call to the tab and waits for its answer. The time limit starts here, not when the call was queued. */
   dispatch(tab2, name, input2, signal) {
     if (Date.now() >= tab2.principal.expiresAt) return Promise.reject(new Error("Tab authorization expired."));
-    const id = randomUUID();
+    const id = randomUUID2();
     return new Promise((resolve5, reject) => {
       const cancel = (reason) => {
         if (!this.pending.has(id)) return;
@@ -26674,6 +26763,7 @@ var TabLink = class {
     this.server?.clients.forEach((client) => client.terminate());
     this.server?.close();
     this.https?.close();
+    this.pinned?.close();
   }
 };
 
@@ -26826,8 +26916,8 @@ async function check2() {
   return config2.notice || attach && !attach.ok || !listening ? 1 : 0;
 }
 function defaultSource() {
-  const root = join5(dirname4(fileURLToPath(import.meta.url)), true ? "../../.." : "../..");
-  return existsSync(join5(root, ".git")) ? root : "hon2be/webmcp-gate";
+  const root = join6(dirname4(fileURLToPath(import.meta.url)), true ? "../../.." : "../..");
+  return existsSync(join6(root, ".git")) ? root : "hon2be/webmcp-gate";
 }
 function runCommand(command2, args2, dryRun) {
   out(`$ ${[command2, ...args2].join(" ")}`);

@@ -4,6 +4,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { createServer, type Server as HttpsServer } from "node:https";
+import { startPinnedTransport } from "./pinnedTransport.ts";
 import { createPublicKey, randomBytes, randomInt, randomUUID, verify } from "node:crypto";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import {
@@ -102,7 +103,7 @@ interface Pending {
     release: () => void;
 }
 
-type LinkConfig = Pick<ResolvedConfig, "origins" | "port" | "portRange" | "kinds" | "ordering" | "callTimeoutMs" | "source" | "notice" | "requireTabApproval" | "tls">;
+type LinkConfig = Pick<ResolvedConfig, "origins" | "port" | "portRange" | "kinds" | "ordering" | "callTimeoutMs" | "source" | "notice" | "requireTabApproval" | "tls" | "pinnedTransport">;
 
 /** Manages the tab connection. */
 export class TabLink {
@@ -112,6 +113,7 @@ export class TabLink {
     /** Registration problems, shown by `status` (stderr is rarely read). */
     readonly warnings: string[] = [];
     private server: WebSocketServer | null = null;
+    private pinned?: Awaited<ReturnType<typeof startPinnedTransport>>;
     private https: HttpsServer | undefined;
     private codeExpiresAt = 0;
     private codeGeneration = 0;
@@ -129,6 +131,11 @@ export class TabLink {
 
     /** Starts listening on the first free port in range. `false` when all are taken. */
     async start(): Promise<boolean> {
+        if (this.config.pinnedTransport) {
+            this.pinned = await startPinnedTransport(this.config, (socket, origin) => this.accept(socket, origin), () => { this.port = null; });
+            this.port = this.pinned.port;
+            return true;
+        }
         if (this.config.tls) {
             const { certPath, keyPath } = this.config.tls;
             this.https = createServer({ cert: await readFile(certPath), key: await readFile(keyPath), minVersion: "TLSv1.2" });
@@ -413,7 +420,7 @@ export class TabLink {
         const tabs = [...this.connected.values()].map(({ id, origin, kind, label, title, url, tools }) => ({ id, origin, kind, label, title, url, toolCount: tools.size }));
         return {
             listening: this.port !== null,
-            connection: this.port === null ? null : formatConnection(this.port, this.proof.code, Boolean(this.https)),
+            connection: this.port === null ? null : formatConnection(this.port, this.proof.code, Boolean(this.https), this.pinned?.pin),
             tab: tabs.length === 1 ? tabs[0] : null,
             tabs,
             pendingPairings: this.config.requireTabApproval ? [...this.pairings].map(([id, { origin }]) => ({ id, origin })) : undefined,
@@ -572,5 +579,6 @@ export class TabLink {
         this.server?.clients.forEach((client) => client.terminate());
         this.server?.close();
         this.https?.close();
+        this.pinned?.close();
     }
 }

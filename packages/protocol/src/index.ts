@@ -69,12 +69,17 @@ export const renewalText = (origin: string, nonce: string): string =>
     JSON.stringify(["webmcp-gate/renew", PROTOCOL_VERSION, origin, nonce]);
 
 /** The string pasted into the page: `wgate1.<port>.<code>`. */
-export const formatConnection = (port: number, code: string, tls = false): string => `wgate${tls ? "s" : ""}${PROTOCOL_VERSION}.${port}.${code}`;
+export const formatConnection = (port: number, code: string, tls = false, pin?: string): string => pin ? `wgatep${PROTOCOL_VERSION}.${port}.${code}.${pin}` : `wgate${tls ? "s" : ""}${PROTOCOL_VERSION}.${port}.${code}`;
 
 const CONNECTION = new RegExp(`^wgate(s?)${PROTOCOL_VERSION}\\.(\\d{2,5})\\.([0-9A-Z]{5}(?:-[0-9A-Z]{5}){3})$`);
 
 /** Parses a connection string, `null` if the shape is wrong. */
-export function parseConnection(text: string): { port: number; code: string; tls?: true } | null {
+export function parseConnection(text: string): { port: number; code: string; tls?: true; pin?: string } | null {
+    const pinned = /^wgatep1\.(\d{2,5})\.([0-9A-Z]{5}(?:-[0-9A-Z]{5}){3})\.([a-f0-9]{64})$/.exec(text.trim());
+    if (pinned) {
+        const port = Number(pinned[1]);
+        return port > 0 && port < 65536 ? { port, code: pinned[2], pin: pinned[3] } : null;
+    }
     const match = CONNECTION.exec(text.trim());
     if (!match) return null;
     const port = Number(match[2]);

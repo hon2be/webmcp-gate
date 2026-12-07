@@ -2,6 +2,7 @@
  * Tab-side module. It has the **same shape** as `document.modelContext` (`registerTool`), so a page
  * only has to point its tool registration at this instead.
  */
+import { openPinnedTransport } from "./pinnedTransport.ts";
 import {
     CLOSE, PROTOCOL_VERSION, RENEW_AFTER_MS, SOCKET_PATH, TAB_NAME, parseConnection, proofText, renewalText, tabKeyProofText,
     type BridgeMessage, type TabMessage, type TabTool,
@@ -31,6 +32,7 @@ export type BridgeState = "connecting" | "connected" | "blocked" | "unreachable"
 export interface ConnectOptions {
     /** The connection string that `status` gave the user. */
     connection: string;
+    allowPinnedCertificate?: boolean;
     /** What this page is (`editor`, `preview` …). A relay whose config lists `kinds` refuses any other. */
     kind?: string;
     /** A name the agent can pass as `tab`, unique per relay. A second page with the same label is refused. */
@@ -96,6 +98,7 @@ async function isLocalAccessDenied(): Promise<boolean> {
  */
 export function connectBridge(options: ConnectOptions): BridgeHost {
     const target = parseConnection(options.connection);
+    if (target?.pin && !options.allowPinnedCertificate) throw new Error("Enable pinned certificates for this connection.");
     if (!target) throw new Error("Not a connection string.");
     for (const [field, value] of [["kind", options.kind], ["label", options.label]] as const) {
         if (value !== undefined && !TAB_NAME.test(value)) throw new Error(`${field} must match ${TAB_NAME} (lowercase letters, digits and -, starting with a letter, 32 at most).`);
@@ -105,7 +108,7 @@ export function connectBridge(options: ConnectOptions): BridgeHost {
     const running = new Map<string, AbortController>();
     const checks = new Map<string, (ok: boolean) => void>();
     const nonce = toHex(crypto.getRandomValues(new Uint8Array(16)));
-    let socket: WebSocket | null = null;
+    let socket: WebSocket | ReturnType<typeof openPinnedTransport> | null = null;
     let signingKey: CryptoKey | undefined;
     let keyOrigin: string | undefined;
     let renewTimer: ReturnType<typeof setTimeout> | undefined;
@@ -243,15 +246,15 @@ export function connectBridge(options: ConnectOptions): BridgeHost {
     // never reconnects: the code is new for every relay session, and whatever holds the same port next is not our relay
     const open = () => {
         options.onState?.("connecting");
-        const current = (options.createSocket ?? ((address) => new WebSocket(address)))(url);
+        const current = target.pin ? openPinnedTransport(target.port, target.pin) : (options.createSocket ?? ((address) => new WebSocket(address)))(url);
         socket = current;
         let opened = false;
         current.onopen = () => {
             opened = true;
             send({ type: "hello", protocol: PROTOCOL_VERSION, nonce, title: globalThis.document?.title ?? "", url: globalThis.location?.origin ?? "", kind: options.kind, label: options.label });
         };
-        current.onmessage = (event) => void receive(JSON.parse(String(event.data)) as BridgeMessage).catch(() => current.close(1000));
-        current.onclose = (event) => {
+        current.onmessage = (event: { data: unknown }) => void receive(JSON.parse(String(event.data)) as BridgeMessage).catch(() => current.close(1000));
+        current.onclose = (event: { code: number }) => {
             stop();
             if (closed) return;
             closed = true;

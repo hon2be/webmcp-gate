@@ -82,10 +82,11 @@ function withEnv(config: ResolvedConfig, env: Env): ResolvedConfig {
     }
     return {
         ...config,
+        pinnedTransport: env.WEBMCP_GATE_PINNED_TRANSPORT || undefined,
         tls: certPath && keyPath ? { certPath, keyPath } : undefined,
         origins: valid.length ? valid : config.origins,
         notice: [config.notice, warning].filter(Boolean).join(" ") || null,
-        requireTabApproval: Boolean(certPath) || config.requireTabApproval || env.WEBMCP_GATE_REQUIRE_TAB_APPROVAL === "1",
+        requireTabApproval: Boolean(env.WEBMCP_GATE_PINNED_TRANSPORT || certPath) || config.requireTabApproval || env.WEBMCP_GATE_REQUIRE_TAB_APPROVAL === "1",
         port: number(env.WEBMCP_GATE_PORT) ?? config.port,
         portRange: number(env.WEBMCP_GATE_PORT_RANGE) ?? config.portRange,
         callTimeoutMs: number(env.WEBMCP_GATE_TIMEOUT_MS) ?? config.callTimeoutMs,

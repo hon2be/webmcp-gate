@@ -20,6 +20,7 @@
     <p>Deleting a note changes this page, so the agent cannot do it alone. When it asks, this page shows a dialog and you decide. Connect first: ask your agent for the connection status, paste the string below and press Connect.</p>
     <label for="connection">Connection string</label>
     <input id="connection" placeholder="wgate1.41357.XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off" spellcheck="false">
+    <label><input type="checkbox" id="allow-pin"> Allow the temporary certificate identified by this connection string</label>
     <button id="connect" type="button">Connect</button>
     <p>Status: <strong id="state">Not connected</strong></p>
     <h2>Notes</h2>
@@ -66,6 +67,7 @@
             try {
                 const host = connectBridge({
                     connection: document.getElementById("connection").value.trim(),
+                    allowPinnedCertificate: document.getElementById("allow-pin").checked,
                     signal: controller.signal,
                     onPairingPending: (number) => (stateEl.textContent = `Waiting for agent approval. Check that it shows ${number}.`),
                     onState: (state) => (stateEl.textContent = MESSAGES[state] ?? state),

@@ -20,6 +20,7 @@
     <p>This page has one tool, <code>demo.echo</code>. Ask your agent for the connection status, paste the connection string below, press Connect, then ask the agent to read <code>demo.echo</code>.</p>
     <label for="connection">Connection string</label>
     <input id="connection" placeholder="wgate1.41357.XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off" spellcheck="false">
+    <label><input type="checkbox" id="allow-pin"> Allow the temporary certificate identified by this connection string</label>
     <button id="connect" type="button">Connect</button>
     <p>Status: <strong id="state">Not connected</strong></p>
     <h2>What the agent did</h2>
@@ -56,6 +57,7 @@
             try {
                 const host = connectBridge({
                     connection: document.getElementById("connection").value.trim(),
+                    allowPinnedCertificate: document.getElementById("allow-pin").checked,
                     signal: controller.signal,
                     onPairingPending: (number) => (stateEl.textContent = `Waiting for agent approval. Check that it shows ${number}.`),
                     onState: (state) => (stateEl.textContent = MESSAGES[state] ?? state),
