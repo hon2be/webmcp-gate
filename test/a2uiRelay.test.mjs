@@ -79,7 +79,7 @@ describe("a2ui over the relay", () => {
         assert.equal(data.ok, true);
         assert.equal(data.result.applied, 1);
         assert.deepEqual(data.result.surfaces.map((surface) => [surface.surfaceId, surface.hasRoot, surface.components]), [["form", true, 4]]);
-        assert.deepEqual(data.result.rendererDataModel, { version: "1.0", surfaces: { form: { form: { name: "Ann" } } } });
+        assert.equal(data.result.rendererDataModel, undefined, "what the page holds is not handed back when a surface is drawn");
         assert.ok(client.store.surface("form"), "it is in the tab's store");
     });
 
@@ -122,7 +122,8 @@ describe("a2ui over the relay", () => {
         assert.equal(event.action.userMessage, "Sent by Cara");
         assert.equal(event.action.surfaceId, "form");
         assert.equal(data.result.next, event.seq);
-        assert.deepEqual(data.result.rendererDataModel.surfaces.form.form, { name: "Cara" }, "the form values ride along for a surface that asked for them");
+        assert.equal(data.result.rendererDataModel, undefined, "not on the reply as a whole");
+        assert.deepEqual(event.rendererDataModel.surfaces.form.form, { name: "Cara" }, "the form values ride along with the press, for a surface that asked for them");
         const again = await relay.use("a2ui_events", { after: first.data.result.next });
         assert.equal(again.data.result.events.length, 1, "asking again for the same range gives the same event");
         const empty = await relay.use("a2ui_events", { after: data.result.next });

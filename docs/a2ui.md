@@ -38,7 +38,7 @@ Without `extras.a2ui` the two relay tools do not exist. A page that did not call
 
 The description of `a2ui_render` carries a short guide to the format (flat component list, `root`, bindings, `formatString`), so the agent needs nothing else.
 
-Events are `action` (button press with its `context`, resolved from bindings), `callAgentFunction` and `error`. For a surface created with `sendDataModel: true` the form values come along as `rendererDataModel`.
+Events are `action` (button press with its `context`, resolved from bindings), `callAgentFunction` and `error`. For a surface created with `sendDataModel: true` an `action` event carries `rendererDataModel`: the surface's data as it was when the button was pressed. Values a person typed and did not send with a press are never handed to the agent, and `a2ui_render` does not return the data either.
 
 ## Agent-side builders
 

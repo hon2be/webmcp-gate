@@ -68,6 +68,8 @@ export interface ApplyReport {
 export interface QueuedEvent {
     seq: number;
     message: RendererMessage;
+    /** For an `action` on a surface that asked for `sendDataModel`: its data as it was when the button was pressed. */
+    dataModel?: RendererDataModel;
 }
 
 const DEFAULTS = { maxSurfaces: 16, eventLimit: 500, agentCallTimeoutMs: 60_000 } as const;
@@ -308,13 +310,14 @@ export class A2uiStore {
                 const context_: Record<string, unknown> = {};
                 for (const [key, value] of Object.entries(action.event.context ?? {})) context_[key] = evaluate(value, context) ?? null;
                 const userMessage = action.event.userMessage === undefined ? undefined : evaluate(action.event.userMessage, context);
+                // the data goes with the press and nothing else, so what a person types and never sends stays on the page
                 this.enqueue({
                     version: A2UI_VERSION,
                     action: {
                         name: action.event.name, surfaceId, sourceComponentId, timestamp: (this.options.now?.() ?? new Date()).toISOString(), context: context_,
                         ...(typeof userMessage === "string" && userMessage ? { userMessage } : {}),
                     },
-                });
+                }, surface.sendDataModel ? { version: A2UI_VERSION, surfaces: { [surfaceId]: structuredClone(surface.dataModel) } } : undefined);
             } else {
                 evaluate(action.functionCall, context);
             }
@@ -348,9 +351,9 @@ export class A2uiStore {
         this.enqueue({ version: A2UI_VERSION, error: { code, message, surfaceId } });
     }
 
-    private enqueue(message: RendererMessage): void {
+    private enqueue(message: RendererMessage, dataModel?: RendererDataModel): void {
         this.seq += 1;
-        this.queue.push({ seq: this.seq, message });
+        this.queue.push({ seq: this.seq, message, ...(dataModel ? { dataModel } : {}) });
         const limit = this.options.eventLimit ?? DEFAULTS.eventLimit;
         if (this.queue.length > limit) this.queue.splice(0, this.queue.length - limit);
         for (const wake of [...this.waiters]) wake();
