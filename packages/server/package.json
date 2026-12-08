@@ -1,6 +1,6 @@
 {
     "name": "@webmcp-gate/server",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "mcpName": "io.github.hon2be/webmcp-gate",
     "description": "Let Claude Code, Codex or any MCP agent use the tools of a web app you are logged in to. A local relay, and a person approves risky actions in the page. No browser extension",
     "keywords": [
@@ -55,8 +55,8 @@
     },
     "dependencies": {
         "@modelcontextprotocol/sdk": "^1.32.2",
-        "@webmcp-gate/a2ui": "^0.1.0",
-        "@webmcp-gate/protocol": "^0.1.0",
+        "@webmcp-gate/a2ui": "^0.2.0",
+        "@webmcp-gate/protocol": "^0.2.0",
         "jose": "^6.2.19",
         "ws": "^8.23.1",
         "zod": "^3.25.0"

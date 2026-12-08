@@ -1,6 +1,6 @@
 {
     "name": "@webmcp-gate/a2ui",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "A2UI (Agent-to-User Interface) v1.0 for webmcp-gate: message types and validation, agent-side builders, and a dependency-free renderer that shows an agent's surface in the page and sends the user's actions back",
     "keywords": [
         "a2ui",
