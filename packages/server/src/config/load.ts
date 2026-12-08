@@ -53,6 +53,7 @@ const schema = z.object({
     maxResultChars: positive.optional(),
     extras: z.object({
         attachFile: z.object({ dir: z.string().min(1).optional(), allowedTypes: z.array(z.string()).optional(), maxMb: z.number().positive().optional() }).strict().optional(),
+        a2ui: z.union([z.boolean(), z.object({}).strict()]).optional(),
     }).strict().optional(),
     tools: z.custom<NonNullable<Config["tools"]>>((value) => typeof value === "function", "must be a function").optional(),
 }).strict();

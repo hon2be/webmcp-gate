@@ -1,6 +1,6 @@
 {
     "name": "@webmcp-gate/protocol",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "Message shapes, constants and the connection string of the webmcp-gate WebSocket protocol, a mutual HMAC handshake between a web page and a local relay",
     "keywords": [
         "webmcp",

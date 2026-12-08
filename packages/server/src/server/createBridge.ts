@@ -7,6 +7,7 @@ import { createAuth, type Principal } from "../auth/index.ts";
 import type { CliIdentity } from "@webmcp-gate/protocol";
 import type { AccountProvider } from "../auth/identity/account.ts";
 import type { ResolvedConfig } from "../config/types.ts";
+import { registerA2ui } from "../extras/a2ui.ts";
 import { registerAttachFile, resolveAttachFile } from "../extras/attachFile.ts";
 import { RESERVED_TOOL_NAMES, registerMetaTools } from "./metaTools.ts";
 import { TabLink } from "./tabLink.ts";
@@ -52,6 +53,7 @@ export async function createBridge(config: ResolvedConfig, identity?: { cli: Cli
     const instructions = [
         config.instructions,
         config.requireTabApproval ? "When status lists pendingPairings, use confirm_pairing to open the user confirmation for the intended tab." : null,
+        config.extras.a2ui ? "A2UI is on: to show the user a form, a choice or cards, use a2ui_render, and read what they did with a2ui_events. The page has to be an A2UI renderer (it has the tab tool a2ui.apply)." : null,
         notice ? `Setup problem: ${notice}` : null,
     ].filter(Boolean).join("\n\n");
     const server = new McpServer(
@@ -60,6 +62,7 @@ export async function createBridge(config: ResolvedConfig, identity?: { cli: Cli
         { instructions },
     );
     registerMetaTools(server, link, config);
+    if (config.extras.a2ui) registerA2ui(server, link, config);
     const account = identity?.account;
     if (account) server.registerTool("sign_in_operator", {
         description: "Start account verification with the configured issuer for this relay. Give the URL to the operator to open in their own browser.",
