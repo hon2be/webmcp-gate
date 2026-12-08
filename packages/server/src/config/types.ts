@@ -3,6 +3,7 @@
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { z } from "zod";
+import type { A2uiOptions } from "../extras/a2ui.ts";
 import type { AttachFileOptions } from "../extras/attachFile.ts";
 import type { TabTool } from "@webmcp-gate/protocol";
 
@@ -75,7 +76,7 @@ export interface Config {
     /** Results longer than this are cut. */
     maxResultChars?: number;
     /** Built-in optional tools. A key turns it on. */
-    extras?: { attachFile?: AttachFileOptions };
+    extras?: { attachFile?: AttachFileOptions; a2ui?: A2uiOptions };
     /** Registers your own MCP tools, same as any MCP server (`server.registerTool`). `z` is the bundled zod. */
     tools?: (server: McpServer, bridge: BridgeApi, z: typeof import("zod").z) => void | Promise<void>;
 }
