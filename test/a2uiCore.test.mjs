@@ -171,7 +171,7 @@ describe("catalog functions", () => {
 
     it("refuses patterns that can run for a very long time, and still runs ordinary ones", () => {
         const hang = "a".repeat(30) + "!";
-        for (const pattern of ["^(a+)+$", "^(a*)*$", "^(a|a)*$", "^(a|aa)+$", "^((a+)b)*$", "^(?:a+){2,}$", "^(a+){2,5}$", "^a*a*a*a*$", "^((a|a))*$", "^((a+))+$", "^(a?){30}a{30}$", "^(a|b?)+$", "^a{1,1000}a{1,1000}a{1,1000}a{1,1000}$", "^a?a?a?a?a?a?a?a{7}$"]) {
+        for (const pattern of ["^(a+)+$", "^(a*)*$", "^(a|a)*$", "^(a|aa)+$", "^((a+)b)*$", "^(?:a+){2,}$", "^(a+){2,5}$", "^a*a*a*a*$", "^((a|a))*$", "^((a+))+$", "^(a?){30}a{30}$", "^(a|b?)+$", "^a{1,1000}a{1,1000}a{1,1000}a{1,1000}$", "^a?a?a?a?a?a?a?a{7}$", "^" + "(a|a)".repeat(30) + "$"]) {
             const started = Date.now();
             assert.throws(() => run(call("regex", { value: hang, pattern }), data), /repeat|choice|changing length|open-ended/, pattern);
             assert.ok(Date.now() - started < 500, `${pattern} must be refused, not run`);
@@ -184,6 +184,7 @@ describe("catalog functions", () => {
             ["^\\(a+\\)$", "(aaa)", true],
             ["^[(a+]+$", "(a+", true],
             ["^(a|b)$", "b", true],
+            ["^(010|011|016|017|018|019)-\\d{4}$", "016-1234", true],
         ]) assert.equal(run(call("regex", { value, pattern }), data), expected, pattern);
         assert.equal(run(call("regex", { value: "a".repeat(1001), pattern: "^a+$" }), data), false, "a very long text does not match, it is not scanned");
     });

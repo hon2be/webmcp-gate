@@ -108,7 +108,7 @@ export function regexRisk(pattern: string): string | undefined {
             last = { group: closed };
             continue;
         }
-        if (ch === "|") { stack[stack.length - 1].variable = true; last = undefined; continue; }
+        if (ch === "|") { stack[stack.length - 1].variable = true; variables++; last = undefined; continue; } // each choice multiplies the ways to match
         let min: number;
         let max: number;
         if (ch === "*") [min, max] = [0, Infinity];
@@ -131,7 +131,7 @@ export function regexRisk(pattern: string): string | undefined {
         last = {};
     }
     if (wide > MAX_REGEX_WIDE) return `A pattern may have at most ${MAX_REGEX_WIDE} open-ended or wide repeats (*, +, {n,} or {n,m} over 10).`;
-    if (variables > MAX_REGEX_VARIABLE) return `A pattern may have at most ${MAX_REGEX_VARIABLE} parts of changing length (?, *, +, {n,m}).`;
+    if (variables > MAX_REGEX_VARIABLE) return `A pattern may have at most ${MAX_REGEX_VARIABLE} parts of changing length (?, *, +, {n,m} or |).`;
     return undefined;
 }
 
