@@ -21,6 +21,7 @@ Unknown keys are an error, so a typo doesn't silently do nothing. A problem in t
 | `callTimeoutMs` | positive integer | `120000` | Limit of one call, approval time included |
 | `maxResultChars` | positive integer | `100000` | Longer results are cut with a note |
 | `extras.attachFile` | `{ dir, allowedTypes?, maxMb? }` | off | Turns on `attach_file`, see below. Without `dir` the tool is **not registered** |
+| `extras.a2ui` | boolean | off | Turns on `a2ui_render` and `a2ui_events`, see [A2UI](a2ui.md) |
 | `tools` | `(server, bridge, z) => void` | none | Registers your own MCP tools |
 
 ## `tools(server, bridge, z)`
@@ -29,7 +30,7 @@ Unknown keys are an error, so a typo doesn't silently do nothing. A problem in t
 - `bridge.call(name, input?, signal?, tab?, { ordered? })` runs a tab tool (pass `{ ordered: true }` for one that changes things, so it waits like the built-in `call`) (rejects with no tab, a missing tool or a timeout), `bridge.tools(tab?)` lists them (`null` with no tab). `tab` is an id or a label from `status` and is required when several tabs are connected, `bridge.status()` is what `status` returns. A label can move to another page once its owner has left, so a tool that looks at a tab and then calls it should take the `id` from `bridge.status()` and pass that.
 - `z` is the zod bundled with the relay, so no import or install is needed. A config can't import its own zod: it is a package import, so the config would be refused (see the single-file rule above).
 - Handlers run in the relay (Node), not in the page. A throw becomes an error result.
-- The names `status`, `copy_connection`, `search`, `describe`, `read`, `call`, `ask` and `attach_file` are reserved. Registering one throws, registration stops there (tools before it stay), the relay still starts, and `status.warnings` says why.
+- The names `status`, `copy_connection`, `search`, `describe`, `read`, `call`, `ask`, `attach_file`, `a2ui_render` and `a2ui_events` are reserved. Registering one throws, registration stops there (tools before it stay), the relay still starts, and `status.warnings` says why.
 
 ## `extras.attachFile`
 

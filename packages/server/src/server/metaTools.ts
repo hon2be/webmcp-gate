@@ -12,12 +12,14 @@ import { NOT_CONNECTED, connectedTools, findTool, pinTab, respond } from "./help
 import type { CallOptions, TabLink } from "./tabLink.ts";
 
 /** Names custom tools can't take. */
-export const RESERVED_TOOL_NAMES: readonly string[] = ["status", "copy_connection", "confirm_pairing", "sign_in_operator", "search", "describe", "read", "call", "ask", "attach_file"];
+export const RESERVED_TOOL_NAMES: readonly string[] = ["status", "copy_connection", "confirm_pairing", "sign_in_operator", "search", "describe", "read", "call", "ask", "attach_file", "a2ui_render", "a2ui_events"];
 
 const input = z.record(z.string(), z.unknown()).optional().describe("Input as shown by describe");
 const tab = z.string().optional().describe("Which connected tab: its id or label from status. Required when several are connected");
 
 const MAX_INPUT_DEPTH = 8;
+/** What a tool that sends a tree (an A2UI surface: message, component, action, function call, argument …) may nest. The cleanup still runs, only the refusal point moves. */
+export const TREE_INPUT_DEPTH = 32;
 
 /** A state topic. `state.<topic>` has to be a valid tab tool name, which allows 128 characters. */
 const TOPIC = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}$/;
@@ -33,17 +35,17 @@ const HOW_TO_CONNECT = "Give the user the `connection` value, exactly as it is, 
  * A file's location is written only by `attach_file`. Removing it from the file shape keeps a fake path out of approval dialogs.
  * Past the depth limit the input is refused, not passed through: a deeper subtree would skip this cleanup.
  */
-function withoutFileSource(value: unknown, depth = 0): unknown {
+function withoutFileSource(value: unknown, depth = 0, limit = MAX_INPUT_DEPTH): unknown {
     if (!value || typeof value !== "object") return value;
-    if (depth > MAX_INPUT_DEPTH) throw new Error(`The input is nested deeper than ${MAX_INPUT_DEPTH} levels.`);
-    if (Array.isArray(value)) return value.map((item) => withoutFileSource(item, depth + 1));
+    if (depth > limit) throw new Error(`The input is nested deeper than ${limit} levels.`);
+    if (Array.isArray(value)) return value.map((item) => withoutFileSource(item, depth + 1, limit));
     const entries = Object.entries(value).filter(([key]) => !(key === "source" && "base64" in value));
-    return Object.fromEntries(entries.map(([key, item]) => [key, withoutFileSource(item, depth + 1)]));
+    return Object.fromEntries(entries.map(([key, item]) => [key, withoutFileSource(item, depth + 1, limit)]));
 }
 
 /** Every agent-to-tab call made by `read` and `call` goes through here, so no path can forget the cleanup. `attach_file` is the only writer of `source`. */
-function forward(link: TabLink, name: string, toolInput: Record<string, unknown> | undefined, signal: AbortSignal, tabId: string | undefined, options: CallOptions): Promise<unknown> {
-    return link.call(name, withoutFileSource(toolInput ?? {}) as Record<string, unknown>, signal, tabId, options);
+export function forward(link: TabLink, name: string, toolInput: Record<string, unknown> | undefined, signal: AbortSignal, tabId: string | undefined, options: CallOptions, depthLimit?: number): Promise<unknown> {
+    return link.call(name, withoutFileSource(toolInput ?? {}, 0, depthLimit) as Record<string, unknown>, signal, tabId, options);
 }
 
 /** Tools to search: the named tab's, or every tab's. Each is marked with its tab when several are connected. */

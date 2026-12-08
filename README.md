@@ -77,7 +77,7 @@ await host.registerTool({
 
 More in [docs/integrating.md](docs/integrating.md). The wire protocol is documented ([docs/protocol.md](docs/protocol.md)), so you can write your own client.
 
-Packages: `@webmcp-gate/client` (your page), `@webmcp-gate/server` (relay and CLI), `@webmcp-gate/protocol` (shared types). All are `0.1.0`. It is below 1.0, so the API may change between minor versions. Pin the exact version in your MCP config (`@webmcp-gate/server@0.1.0`), because `npx -y` without one takes the latest.
+Packages: `@webmcp-gate/client` (your page), `@webmcp-gate/server` (relay and CLI), `@webmcp-gate/protocol` (shared types), `@webmcp-gate/a2ui` (optional: the agent shows an interface in your page, see [A2UI](docs/a2ui.md)). All are `0.1.0`. It is below 1.0, so the API may change between minor versions. Pin the exact version in your MCP config (`@webmcp-gate/server@0.1.0`), because `npx -y` without one takes the latest.
 
 ## Config
 

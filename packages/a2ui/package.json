@@ -1,0 +1,55 @@
+{
+    "name": "@webmcp-gate/a2ui",
+    "version": "0.1.0",
+    "description": "A2UI (Agent-to-User Interface) v1.0 for webmcp-gate: message types and validation, agent-side builders, and a dependency-free renderer that shows an agent's surface in the page and sends the user's actions back",
+    "keywords": [
+        "a2ui",
+        "agent-to-user-interface",
+        "generative-ui",
+        "webmcp",
+        "mcp",
+        "model-context-protocol",
+        "ai-agents"
+    ],
+    "homepage": "https://github.com/hon2be/webmcp-gate#readme",
+    "bugs": {
+        "url": "https://github.com/hon2be/webmcp-gate/issues"
+    },
+    "license": "MIT",
+    "type": "module",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/hon2be/webmcp-gate.git",
+        "directory": "packages/a2ui"
+    },
+    "engines": {
+        "node": ">=20"
+    },
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.mjs"
+        },
+        "./agent": {
+            "types": "./dist/agent.d.ts",
+            "default": "./dist/agent.mjs"
+        },
+        "./client": {
+            "types": "./dist/client/index.d.ts",
+            "default": "./dist/client.mjs"
+        }
+    },
+    "types": "./dist/index.d.ts",
+    "files": [
+        "dist",
+        "README.md",
+        "LICENSE"
+    ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "typecheck": "tsc --noEmit",
+        "build": "node build.mjs"
+    }
+}
