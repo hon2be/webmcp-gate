@@ -157,3 +157,36 @@ A v1 implementation must never relabel a new issuer as a legacy provider.
 
 See [Anthropic's Linked billing registration](https://platform.claude.com/docs/en/manage-claude/oauth-apps/linked-billing/set-up-your-app)
 and [OpenAI's ID token verification](https://developers.openai.com/siwc/website).
+
+### Job identity and write recovery
+
+A job represents one intended operation. A workflow that needs recovery MUST allocate
+and persist a unique opaque `jobId` before its first MCP `call` (a UUID is recommended).
+Pass it alongside `name`, `tab` and `input`. Reuse it for an authorized attempt at
+the same operation. Allocate a new ID for a separately approved operation, even
+when its arguments match. Accepted IDs are 1–128 ASCII letters, digits, underscores
+or hyphens, compared case-sensitively. When omitted, the relay assigns a fresh UUID
+for this invocation. A second invocation without an ID starts a new job.
+
+For every dispatched call the relay computes `jobHash` as lowercase hexadecimal
+SHA-256 of the UTF-8 bytes of the literal prefix `webmcp-gate/job/v1:` followed
+immediately by the job ID. The wire call ID and deadline belong to the individual
+attempt and do not contribute to the digest. The relay sends the digest as a
+top-level call field. A tab tool can forward its execution context's `jobHash` to
+its backend independently of the tool input. Older relays may omit this field.
+
+The backend owns the final idempotency policy. For a refund, one possible unique
+record key is the tuple (authenticated merchant, refund operation, jobHash).
+Bind the record to the original order, amount and currency. Reject conflicting
+parameters for the same key. Atomically claim the key before issuing a refund,
+return the recorded result for a completed duplicate, and reconcile a pending
+refund with the payment provider before another attempt. Propagate a stable
+provider key if supported. Retain records throughout the supported recovery
+window. A job hash is a reference and carries no authorization.
+
+A dispatched call that loses its reply can already have committed. The relay
+reports an MCP error with structured fields `status: "unknown"`, `jobHash`,
+and `retryable: false` when it can still reply to the caller. The agent MUST
+stop automatic retries and reconcile against authoritative state. Cancellation
+cannot roll back an external effect. Ordered calls still waiting behind an
+unknown outcome are refused before dispatch.

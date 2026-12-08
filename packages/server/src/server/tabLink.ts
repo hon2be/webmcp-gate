@@ -5,7 +5,7 @@
 import { readFile } from "node:fs/promises";
 import { createServer, type Server as HttpsServer } from "node:https";
 import { startPinnedTransport } from "./pinnedTransport.ts";
-import { createPublicKey, randomBytes, randomInt, randomUUID, verify } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, randomInt, randomUUID, verify } from "node:crypto";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import {
     CLOSE, PROTOCOL_VERSION, RENEW_AFTER_MS, SOCKET_PATH, TAB_NAME, identityForPeer, formatConnection, proofText, renewalText, tabKeyProofText,
@@ -31,10 +31,14 @@ const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
 const MAX_QUEUED = 20;
 
 /** Appended whenever we can't tell if the tab ran the call. */
-const UNKNOWN_OUTCOME = "The action may have run. Check the result in the page before trying again.";
+const UNKNOWN_OUTCOME = "The action may have run. Do not retry automatically. Check the result in the page before trying again.";
 
 /** A call that was sent and may or may not have run (timeout, cancel, tab gone). Calls queued behind it are not sent. */
-class UnknownOutcomeError extends Error {}
+export class UnknownOutcomeError extends Error {
+    constructor(reason: string, readonly jobHash: string) {
+        super(reason);
+    }
+}
 
 function verifyTabSignature(publicKey: string, signature: unknown, text: string): boolean {
     if (typeof signature !== "string" || !/^[a-f0-9]{128}$/.test(signature)) return false;
@@ -90,9 +94,11 @@ export interface CallOptions {
      * Leave it off for calls that only read.
      */
     ordered?: boolean;
+    jobId?: string;
 }
 
 interface Pending {
+    jobHash: string;
     /** The tab that was asked. Only it may confirm or answer. */
     tab: Tab;
     resolve: (value: unknown) => void;
@@ -371,7 +377,7 @@ export class TabLink {
         for (const [id, waiting] of this.pending) {
             if (waiting.tab !== tab) continue;
             this.settle(id);
-            waiting.reject(new UnknownOutcomeError(`${reason} ${UNKNOWN_OUTCOME}`));
+            waiting.reject(new UnknownOutcomeError(`${reason} ${UNKNOWN_OUTCOME}`, waiting.jobHash));
         }
     }
 
@@ -493,11 +499,14 @@ export class TabLink {
         const tab = this.select(tabRef);
         if (!tab.tools.has(name)) throw new Error(`The page has no tool named ${name} right now.`);
         if (signal?.aborted) throw new Error("The call was cancelled.");
-        return options.ordered ? this.enqueue(tab, name, input, signal) : this.dispatch(tab, name, input, signal);
+        const jobId = options.jobId ?? randomUUID();
+        if (typeof jobId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(jobId)) throw new Error("Invalid jobId.");
+        const jobHash = createHash("sha256").update("webmcp-gate/job/v1:" + jobId).digest("hex");
+        return options.ordered ? this.enqueue(tab, name, input, jobHash, signal) : this.dispatch(tab, name, input, jobHash, signal);
     }
 
     /** Runs the call now when nothing is ahead of it in its lane, otherwise after the calls ahead have ended. */
-    private enqueue(tab: Tab, name: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    private enqueue(tab: Tab, name: string, input: Record<string, unknown>, jobHash: string, signal?: AbortSignal): Promise<unknown> {
         const key = this.laneKey(tab);
         const lane = this.lanes.get(key) ?? { busy: false, queue: [] };
         return new Promise((resolve, reject) => {
@@ -505,7 +514,7 @@ export class TabLink {
                 lane.busy = true;
                 this.lanes.set(key, lane);
                 // the tool can have left the page while the call waited
-                const sent = tab.tools.has(name) ? this.dispatch(tab, name, input, signal) : Promise.reject(new Error(`The page has no tool named ${name} right now.`));
+                const sent = tab.tools.has(name) ? this.dispatch(tab, name, input, jobHash, signal) : Promise.reject(new Error(`The page has no tool named ${name} right now.`));
                 void sent.then(resolve, reject).finally(() => this.advance(key, lane, sent));
             };
             if (!lane.busy) return run();
@@ -545,7 +554,7 @@ export class TabLink {
     }
 
     /** Sends one call to the tab and waits for its answer. The time limit starts here, not when the call was queued. */
-    private dispatch(tab: Tab, name: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    private dispatch(tab: Tab, name: string, input: Record<string, unknown>, jobHash: string, signal?: AbortSignal): Promise<unknown> {
         if (Date.now() >= tab.principal.expiresAt) return Promise.reject(new Error("Tab authorization expired."));
         const id = randomUUID();
         return new Promise((resolve, reject) => {
@@ -553,18 +562,18 @@ export class TabLink {
                 if (!this.pending.has(id)) return;
                 this.settle(id);
                 this.send(tab.socket, { type: "cancel", id });
-                reject(new UnknownOutcomeError(`${reason} ${UNKNOWN_OUTCOME}`));
+                reject(new UnknownOutcomeError(`${reason} ${UNKNOWN_OUTCOME}`, jobHash));
             };
             const expiresAt = Math.min(Date.now() + this.config.callTimeoutMs, tab.principal.expiresAt);
             const timeout = Math.max(0, expiresAt - Date.now());
             const onAbort = () => cancel("The call was cancelled.");
             signal?.addEventListener("abort", onAbort, { once: true });
             this.pending.set(id, {
-                tab, resolve, reject, expiresAt,
+                tab, resolve, reject, expiresAt, jobHash,
                 timer: setTimeout(() => cancel(`No answer within ${timeout}ms.`), timeout),
                 release: () => signal?.removeEventListener("abort", onAbort),
             });
-            this.send(tab.socket, { type: "call", id, name, input, expiresAt });
+            this.send(tab.socket, { type: "call", id, name, input, expiresAt, jobHash });
         });
     }
 

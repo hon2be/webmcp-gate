@@ -3,7 +3,7 @@
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { TabTool } from "@webmcp-gate/protocol";
-import type { TabLink } from "./tabLink.ts";
+import { UnknownOutcomeError, type TabLink } from "./tabLink.ts";
 
 export const NOT_CONNECTED = "No tab is connected. Call status and give the user the connection string to paste into the page, or call copy_connection.";
 
@@ -44,6 +44,9 @@ export async function respond(maxChars: number, work: () => Promise<unknown>): P
     try {
         return textResult(await work(), maxChars);
     } catch (error) {
+        if (error instanceof UnknownOutcomeError) {
+            return { ...errorResult(error.message), structuredContent: { status: "unknown", jobHash: error.jobHash, retryable: false } };
+        }
         return errorResult(error instanceof Error ? error.message : String(error));
     }
 }

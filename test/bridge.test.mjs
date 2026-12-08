@@ -1,6 +1,7 @@
 // Starts the built relay like an agent (MCP stdio) and attaches the built tab module as a fake page, end to end
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { ORIGIN, WS, connectBridge, makeProject, openTab, sleep, startAgent, tabTool, trustProject, until } from "./_helpers.mjs";
@@ -127,12 +128,30 @@ describe("webmcp-gate relay", () => {
         assert.equal(live, false);
     });
 
+    it("keeps a job reference across attempts and separates independent intents", async () => {
+        const name = "api.demo.job";
+        await tab.host.registerTool(tabTool(name, async (input, { jobHash }) => ({ input, jobHash })));
+        await until(async () => (await agent.use("search", { query: name })).data.total === 1);
+        const input = { order: 12 };
+        const run = async (jobId) => (await agent.use("call", { name, input, jobId })).data;
+        const expected = createHash("sha256").update("webmcp-gate/job/v1:refund-A").digest("hex");
+        assert.deepEqual(await run("refund-A"), { input, jobHash: expected });
+        assert.equal((await run("refund-A")).jobHash, expected);
+        assert.notEqual((await run("refund-B")).jobHash, expected);
+        assert.notEqual((await run()).jobHash, (await run()).jobHash);
+    });
+
     it("no answer: tells the agent to check the result, and cancels the call in the tab", async () => {
         let aborted = false;
         await tab.host.registerTool(tabTool("api.demo.hang", (_input, { signal }) => new Promise(() => signal.addEventListener("abort", () => (aborted = true)))));
         await until(async () => (await agent.use("search", { query: "hang" })).data.total === 1);
-        const result = await agent.use("call", { name: "api.demo.hang" });
-        assert.match(String(result.data), /Check the result in the page/);
+        const result = await agent.client.callTool({ name: "call", arguments: { name: "api.demo.hang", jobId: "refund-timeout" } });
+        assert.equal(result.isError, true);
+        assert.deepEqual(result.structuredContent, {
+            status: "unknown", retryable: false,
+            jobHash: createHash("sha256").update("webmcp-gate/job/v1:refund-timeout").digest("hex"),
+        });
+        assert.match(result.content[0].text, /Check the result in the page/);
         await until(() => aborted);
     });
 
