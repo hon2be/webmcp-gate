@@ -69,7 +69,7 @@ The agent is not trusted, so the renderer is strict.
 
 - Text goes in with `textContent` only. No HTML from the agent is ever parsed.
 - Media loads only from the page's own origin (and `data:image/*` for pictures), plus the origins in `allowedOrigins`, or whatever `urlPolicy` allows. A URL is a request the agent can aim at any host, carrying text a person typed, so the page names the hosts it trusts.
-- One draw makes at most 5,000 components, lists inside lists included; the rest show as empty placeholders.
+- A surface keeps at most 5,000 components alive, lists inside lists included, and a list that is redrawn gives its share back first. What does not fit shows as an empty placeholder.
 - A `regex` pattern may have at most 2 open-ended or wide repeats and 6 parts of changing length, the text it checks at most 500 characters. `openUrl` runs only from a real user activation.
 - `svgPath` icons are checked against a whitelist of characters.
 - JSON Pointers cannot reach `__proto__`, `constructor` or `prototype`.

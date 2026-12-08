@@ -48,6 +48,10 @@ class Scope {
     private readonly effects: Array<() => void> = [];
     private readonly children = new Set<Scope>();
     private disposed = false;
+    /** Components drawn under this scope itself (not its children), so dropping it can give them back to the surface's count. */
+    nodes = 0;
+
+    constructor(private readonly parent?: Scope) {}
 
     watch(effect: () => void): void {
         effect();
@@ -55,7 +59,7 @@ class Scope {
     }
 
     child(): Scope {
-        const scope = new Scope();
+        const scope = new Scope(this);
         this.children.add(scope);
         return scope;
     }
@@ -66,11 +70,17 @@ class Scope {
         for (const scope of [...this.children]) scope.run();
     }
 
-    dispose(): void {
+    /** Drops every effect below, and returns how many components that frees. */
+    dispose(): number {
+        if (this.disposed) return 0;
         this.disposed = true;
         this.effects.length = 0;
-        for (const scope of this.children) scope.dispose();
+        let freed = this.nodes;
+        this.nodes = 0;
+        for (const scope of this.children) freed += scope.dispose();
         this.children.clear();
+        this.parent?.children.delete(this);
+        return freed;
     }
 }
 
@@ -84,8 +94,8 @@ interface Ctx {
     parent?: string;
     depth: number;
     trail: ReadonlySet<string>;
-    /** What is left of this draw. One object is shared by everything a draw makes, so nested lists cannot multiply past it. */
-    budget: { left: number };
+    /** The components alive on this surface. Every draw and redraw adds to it and every list that is cleared gives its share back, so nothing resets it. */
+    live: { count: number };
     options: MountOptions;
 }
 
@@ -207,8 +217,9 @@ const ALIGN: Record<string, string> = { start: "flex-start", end: "flex-end", ce
 
 function child(id: string, ctx: Ctx, parent: string | undefined, base = ctx.base, index = ctx.index, scope = ctx.scope): HTMLElement {
     if (ctx.depth >= MAX_DEPTH || ctx.trail.has(id)) return placeholder(ctx, id, ctx.trail.has(id) ? "loop" : "too deep");
-    if (ctx.budget.left <= 0) return placeholder(ctx, id, "too many components");
-    ctx.budget.left -= 1;
+    if (ctx.live.count >= MAX_NODES) return placeholder(ctx, id, "too many components");
+    ctx.live.count += 1;
+    scope.nodes += 1;
     const component = ctx.surface.components.get(id);
     if (!component) return placeholder(ctx, id, "not defined");
     const render = RENDERERS[component.component];
@@ -252,19 +263,22 @@ function children(list: unknown, ctx: Ctx, into: HTMLElement, parent: string): v
     const tokens = resolveTokens(path, ctx.base);
     let drawn: Scope | null = null;
     let length = -1;
-    let first = true;
     ctx.scope.watch(() => {
         const items = getAt(ctx.surface.dataModel, tokens);
         const count = Array.isArray(items) ? Math.min(items.length, MAX_ITEMS) : 0;
         if (count === length) return;
         length = count;
-        drawn?.dispose();
+        if (drawn) ctx.live.count -= drawn.dispose();
         into.replaceChildren();
         drawn = ctx.scope.child();
-        // the first run shares the draw it is part of, a later one (the data changed) replaces its old items and has its own
-        const again: Ctx = first ? ctx : { ...ctx, budget: { left: MAX_NODES } };
-        first = false;
-        for (let i = 0; i < count; i += 1) into.appendChild(child(componentId, again, parent, [...tokens, String(i)], i, drawn));
+        for (let i = 0; i < count; i += 1) {
+            const item = child(componentId, ctx, parent, [...tokens, String(i)], i, drawn);
+            into.appendChild(item);
+            if (ctx.live.count >= MAX_NODES) { // what is left would only be placeholders, so one stands for all of it
+                if (i < count - 1) into.appendChild(placeholder(ctx, componentId, "too many components"));
+                break;
+            }
+        }
     });
 }
 
@@ -690,7 +704,7 @@ export function mountSurfaces(options: MountOptions): Mounted {
         host.scope = new Scope();
         host.node.replaceChildren();
         if (!surface.components.has("root")) return;
-        const ctx: Ctx = { store, surface, doc, scope: host.scope, base: [], depth: 0, trail: new Set(), budget: { left: MAX_NODES }, options };
+        const ctx: Ctx = { store, surface, doc, scope: host.scope, base: [], depth: 0, trail: new Set(), live: { count: 0 }, options };
         host.node.appendChild(child("root", ctx, undefined));
     };
 

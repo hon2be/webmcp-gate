@@ -376,6 +376,21 @@ describe("lists and layout", () => {
         assert.ok($$(".a2ui-missing").length > 0, "what did not fit is shown as a placeholder");
     });
 
+    it("counts what is alive, so lists that redraw cannot each take a fresh allowance", async () => {
+        const grid = (cells) => Array.from({ length: 100 }, () => ({ cells: Array.from({ length: cells }, (_, i) => ({ v: String(i) })) }));
+        await show([agent.createSurface("grid", [
+            ui.List("root", { children: { componentId: "row", path: "/rows" } }),
+            ui.List("row", { children: { componentId: "cell", path: "cells" } }),
+            ui.Text("cell", { text: path("v") }),
+        ], { dataModel: { rows: grid(40) } })]);
+        const drawn = () => $$("[data-a2ui-id]").length;
+        assert.ok(drawn() <= 5_000 && drawn() > 4_000, `all of it fits: ${drawn()}`);
+        await show([agent.updateDataModel("grid", grid(60), "/rows")]);
+        assert.ok(drawn() <= 5_000, `every inner list grew, the surface still holds at most the allowance: ${drawn()}`);
+        await show([agent.updateDataModel("grid", grid(10), "/rows")]);
+        assert.ok(drawn() > 1_000 && drawn() < 1_300, `what was freed can be drawn again: ${drawn()}`);
+    });
+
     it("switches tabs with the keyboard and keeps hidden panels' state", async () => {
         await show([agent.createSurface("s", [
             ui.Tabs("root", { tabs: [{ title: "One", child: "a" }, { title: path("/second"), child: "b" }] }),
