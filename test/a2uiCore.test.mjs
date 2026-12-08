@@ -321,6 +321,20 @@ describe("A2uiStore", () => {
         assert.deepEqual(store.rendererDataModel(), { version: "1.0", surfaces: { form: { form: { name: "Ann" } } } });
     });
 
+    it("sends the data model with a press, as it was then, and never for what is only typed", () => {
+        const store = new A2uiStore();
+        store.apply(form());
+        store.setData("form", ["form", "name"], "typed, not sent");
+        assert.deepEqual(store.eventsAfter(0).events, [], "typing alone tells the agent nothing");
+        store.dispatchAction("form", "send", store.surface("form").components.get("send").action);
+        store.setData("form", ["form", "name"], "typed after");
+        const [pressed] = store.eventsAfter(0).events;
+        assert.deepEqual(pressed.dataModel, { version: "1.0", surfaces: { form: { form: { name: "typed, not sent" } } } });
+        store.apply([agent.createSurface("quiet", [ui.Text("root", { text: "x" })], { dataModel: { secret: 1 } })]);
+        store.dispatchAction("quiet", "root", { event: { name: "go" } });
+        assert.equal(store.eventsAfter(pressed.seq).events[0]?.dataModel, undefined, "a surface that did not ask sends nothing");
+    });
+
     it("waits for an event, wakes on it, and stops when asked", async () => {
         const store = new A2uiStore();
         store.apply(form());
