@@ -20,8 +20,14 @@ export interface MountOptions {
     store: A2uiStore;
     /** Names → text for the `Icon` component. Overrides the built-in glyphs. */
     icons?: Record<string, string>;
-    /** Decides whether a URL may be loaded. Return the URL to use, or `null` to refuse. Default: http(s), plus `data:image/` for pictures. */
+    /** Decides whether a URL may be loaded. Return the URL to use, or `null` to refuse. Replaces the default rule below. */
     urlPolicy?: (url: string, kind: "image" | "video" | "audio" | "poster") => string | null;
+    /**
+     * Other origins media may load from, like `["https://cdn.example.com"]`. By default only this page's own origin loads
+     * (and `data:image/` for pictures): a URL is a request the agent can aim at any host, with text a person typed in
+     * the address, so a page opens the hosts it trusts. Ignored when `urlPolicy` is set.
+     */
+    allowedOrigins?: readonly string[];
     /** Add the default stylesheet once. Default: true. Turn off to style `.a2ui-*` yourself. */
     injectStyles?: boolean;
 }
@@ -34,6 +40,7 @@ export interface Mounted {
 
 const MAX_DEPTH = 48;
 const MAX_ITEMS = 500;
+const MAX_NODES = 5_000; // components one draw may make, however many lists hold lists
 const STYLE_ID = "a2ui-styles";
 
 /** The effects of one drawn subtree. Running re-reads every value in it, disposing drops them. */
@@ -77,6 +84,8 @@ interface Ctx {
     parent?: string;
     depth: number;
     trail: ReadonlySet<string>;
+    /** What is left of this draw. One object is shared by everything a draw makes, so nested lists cannot multiply past it. */
+    budget: { left: number };
     options: MountOptions;
 }
 
@@ -112,7 +121,10 @@ function safeUrl(ctx: Ctx, url: unknown, kind: "image" | "video" | "audio" | "po
     if (ctx.options.urlPolicy) return ctx.options.urlPolicy(raw, kind);
     try {
         const parsed = new URL(raw, ctx.doc.baseURI);
-        if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.href;
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+            const own = new URL(ctx.doc.baseURI).origin;
+            return parsed.origin === own || ctx.options.allowedOrigins?.includes(parsed.origin) ? parsed.href : null;
+        }
         if (parsed.protocol === "data:" && (kind === "image" || kind === "poster") && /^data:image\//i.test(raw)) return raw;
     } catch {
         return null;
@@ -195,6 +207,8 @@ const ALIGN: Record<string, string> = { start: "flex-start", end: "flex-end", ce
 
 function child(id: string, ctx: Ctx, parent: string | undefined, base = ctx.base, index = ctx.index, scope = ctx.scope): HTMLElement {
     if (ctx.depth >= MAX_DEPTH || ctx.trail.has(id)) return placeholder(ctx, id, ctx.trail.has(id) ? "loop" : "too deep");
+    if (ctx.budget.left <= 0) return placeholder(ctx, id, "too many components");
+    ctx.budget.left -= 1;
     const component = ctx.surface.components.get(id);
     if (!component) return placeholder(ctx, id, "not defined");
     const render = RENDERERS[component.component];
@@ -238,6 +252,7 @@ function children(list: unknown, ctx: Ctx, into: HTMLElement, parent: string): v
     const tokens = resolveTokens(path, ctx.base);
     let drawn: Scope | null = null;
     let length = -1;
+    let first = true;
     ctx.scope.watch(() => {
         const items = getAt(ctx.surface.dataModel, tokens);
         const count = Array.isArray(items) ? Math.min(items.length, MAX_ITEMS) : 0;
@@ -246,7 +261,10 @@ function children(list: unknown, ctx: Ctx, into: HTMLElement, parent: string): v
         drawn?.dispose();
         into.replaceChildren();
         drawn = ctx.scope.child();
-        for (let i = 0; i < count; i += 1) into.appendChild(child(componentId, ctx, parent, [...tokens, String(i)], i, drawn));
+        // the first run shares the draw it is part of, a later one (the data changed) replaces its old items and has its own
+        const again: Ctx = first ? ctx : { ...ctx, budget: { left: MAX_NODES } };
+        first = false;
+        for (let i = 0; i < count; i += 1) into.appendChild(child(componentId, again, parent, [...tokens, String(i)], i, drawn));
     });
 }
 
@@ -672,7 +690,7 @@ export function mountSurfaces(options: MountOptions): Mounted {
         host.scope = new Scope();
         host.node.replaceChildren();
         if (!surface.components.has("root")) return;
-        const ctx: Ctx = { store, surface, doc, scope: host.scope, base: [], depth: 0, trail: new Set(), options };
+        const ctx: Ctx = { store, surface, doc, scope: host.scope, base: [], depth: 0, trail: new Set(), budget: { left: MAX_NODES }, options };
         host.node.appendChild(child("root", ctx, undefined));
     };
 

@@ -59,7 +59,7 @@ createSurface("form", [
 
 ## Page-side renderer
 
-`registerA2ui(host, options)` creates the store, draws the basic catalog (18 components, 14 functions) into `container`, and registers `a2ui.apply`, `a2ui.events` and `a2ui.describe`. Options: `container`, `icons`, `urlPolicy`, `injectStyles`, `signal`, plus store limits (`maxSurfaces` 16, `eventLimit` 500).
+`registerA2ui(host, options)` creates the store, draws the basic catalog (18 components, 14 functions) into `container`, and registers `a2ui.apply`, `a2ui.events` and `a2ui.describe`. Options: `container`, `icons`, `urlPolicy`, `allowedOrigins`, `injectStyles`, `signal`, plus store limits (`maxSurfaces` 16, `eventLimit` 500).
 
 Without `container` nothing is drawn but the store works, so a page that draws with its own components can read `a2ui.store` (`A2uiStore`) and render itself.
 
@@ -68,7 +68,9 @@ Without `container` nothing is drawn but the store works, so a page that draws w
 The agent is not trusted, so the renderer is strict.
 
 - Text goes in with `textContent` only. No HTML from the agent is ever parsed.
-- URLs must be `http`/`https` (`data:image/*` only for pictures). `openUrl` runs only from a real user activation.
+- Media loads only from the page's own origin (and `data:image/*` for pictures), plus the origins in `allowedOrigins`, or whatever `urlPolicy` allows. A URL is a request the agent can aim at any host, carrying text a person typed, so the page names the hosts it trusts.
+- One draw makes at most 5,000 components, lists inside lists included; the rest show as empty placeholders.
+- A `regex` pattern may have at most 2 open-ended or wide repeats and 6 parts of changing length, the text it checks at most 500 characters. `openUrl` runs only from a real user activation.
 - `svgPath` icons are checked against a whitelist of characters.
 - JSON Pointers cannot reach `__proto__`, `constructor` or `prototype`.
 - One bad message does not stop the others: each is applied alone and failures are reported back.

@@ -36,8 +36,8 @@ export class A2uiFunctionError extends Error {
 const MAX_TEMPLATE = 4_096;
 const MAX_DEPTH = 8;
 const MAX_REGEX = 256;
-const MAX_REGEX_INPUT = 1_000;
-const MAX_REGEX_WIDE = 3;
+const MAX_REGEX_INPUT = 500;
+const MAX_REGEX_WIDE = 2;
 const MAX_REGEX_VARIABLE = 6;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
