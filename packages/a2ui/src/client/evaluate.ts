@@ -37,7 +37,8 @@ const MAX_TEMPLATE = 4_096;
 const MAX_DEPTH = 8;
 const MAX_REGEX = 256;
 const MAX_REGEX_INPUT = 1_000;
-const MAX_REGEX_REPEATS = 3;
+const MAX_REGEX_WIDE = 3;
+const MAX_REGEX_VARIABLE = 6;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isBinding = (value: unknown): value is { "@path": string } => isObject(value) && typeof value["@path"] === "string";
@@ -76,15 +77,18 @@ const isGiven = (value: unknown): boolean => !(value === undefined || value === 
 
 /**
  * Reads a pattern once and says why it could run for a very long time, or `undefined` when it looks safe.
- * The engine backtracks, so a repeated group that holds another repeat or an alternation (`(a+)+`, `(a|a)*`) can take
- * exponential time, and a row of unbounded repeats takes polynomial time. The pattern comes from the agent and the text
- * from a person, and the page has one thread, so such a pattern is refused instead of run.
+ * The engine backtracks. A "variable" part is one whose length can differ (`?`, `*`, `+`, `{n,m}`, `|`): a repeated
+ * group that holds one (`(a+)+`, `(a?){30}`, `((a|a))*`) takes exponential time, and a row of variable parts that can
+ * each take many characters takes polynomial time. The pattern comes from the agent and the text from a person, and the
+ * page has one thread, so such a pattern is refused instead of run. This is a filter, not a proof: the texts it runs
+ * on are capped too.
  */
 export function regexRisk(pattern: string): string | undefined {
-    type Frame = { repeats: boolean; alternates: boolean };
-    const stack: Frame[] = [{ repeats: false, alternates: false }];
+    type Frame = { variable: boolean };
+    const stack: Frame[] = [{ variable: false }];
     let last: { group?: Frame } | undefined; // what a quantifier would apply to
-    let unbounded = 0;
+    let variables = 0; // quantifiers whose length can differ
+    let wide = 0; // of those, the ones that can take more than a few characters
     let inClass = false;
     for (let i = 0; i < pattern.length; i++) {
         const ch = pattern[i];
@@ -92,45 +96,42 @@ export function regexRisk(pattern: string): string | undefined {
         if (inClass) { if (ch === "]") { inClass = false; last = {}; } continue; }
         if (ch === "[") { inClass = true; continue; }
         if (ch === "(") {
-            stack.push({ repeats: false, alternates: false });
-            if (pattern[i + 1] === "?") i += pattern[i + 2] === ":" ? 2 : pattern[i + 2] === "=" || pattern[i + 2] === "!" ? 2 : 1;
+            stack.push({ variable: false });
+            if (pattern[i + 1] === "?") i += pattern[i + 2] === ":" || pattern[i + 2] === "=" || pattern[i + 2] === "!" ? 2 : 1;
             last = undefined;
             continue;
         }
         if (ch === ")") {
             const closed = stack.pop();
             if (!closed || stack.length === 0) return undefined; // not a valid pattern, the engine says so
-            const parent = stack[stack.length - 1];
-            if (closed.repeats) parent.repeats = true;
+            if (closed.variable) stack[stack.length - 1].variable = true;
             last = { group: closed };
             continue;
         }
-        if (ch === "|") { stack[stack.length - 1].alternates = true; last = undefined; continue; }
-        let repeating = false;
-        let quantified = false;
-        if (ch === "*" || ch === "+") { repeating = true; quantified = true; unbounded++; }
-        else if (ch === "?") quantified = true;
+        if (ch === "|") { stack[stack.length - 1].variable = true; last = undefined; continue; }
+        let min: number;
+        let max: number;
+        if (ch === "*") [min, max] = [0, Infinity];
+        else if (ch === "+") [min, max] = [1, Infinity];
+        else if (ch === "?") [min, max] = [0, 1];
         else if (ch === "{") {
             const match = /^\{(\d+)(?:(,)(\d*))?\}/.exec(pattern.slice(i));
-            if (match) {
-                quantified = true;
-                const open = match[2] !== undefined && match[3] === "";
-                const max = match[2] === undefined ? Number(match[1]) : match[3] === "" ? Infinity : Number(match[3]);
-                repeating = max > 1;
-                if (open) unbounded++;
-                i += match[0].length - 1;
-            }
-        }
-        if (!quantified) { last = {}; continue; }
-        if (pattern[i + 1] === "?" ) i++; // lazy
-        if (repeating) {
-            if (last?.group && (last.group.repeats || last.group.alternates)) return "A repeated group may not hold another repeat or a choice (like (a+)+ or (a|b)*), it can take far too long.";
-            stack[stack.length - 1].repeats = true;
+            if (!match) { last = {}; continue; }
+            min = Number(match[1]);
+            max = match[2] === undefined ? min : match[3] === "" ? Infinity : Number(match[3]);
+            i += match[0].length - 1;
+        } else { last = {}; continue; }
+        if (pattern[i + 1] === "?") i++; // lazy
+        if (max > 1 && last?.group?.variable) return "A repeated group may not hold a repeat, an optional part or a choice (like (a+)+, (a?){9} or (a|b)*), it can take far too long.";
+        if (min !== max) {
+            stack[stack.length - 1].variable = true;
+            variables++;
+            if (max > 10) wide++;
         }
         last = {};
     }
-    if (stack.length !== 1) return undefined;
-    if (unbounded > MAX_REGEX_REPEATS) return `A pattern may have at most ${MAX_REGEX_REPEATS} open-ended repeats (*, + or {n,}).`;
+    if (wide > MAX_REGEX_WIDE) return `A pattern may have at most ${MAX_REGEX_WIDE} open-ended or wide repeats (*, +, {n,} or {n,m} over 10).`;
+    if (variables > MAX_REGEX_VARIABLE) return `A pattern may have at most ${MAX_REGEX_VARIABLE} parts of changing length (?, *, +, {n,m}).`;
     return undefined;
 }
 

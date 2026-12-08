@@ -171,15 +171,16 @@ describe("catalog functions", () => {
 
     it("refuses patterns that can run for a very long time, and still runs ordinary ones", () => {
         const hang = "a".repeat(30) + "!";
-        for (const pattern of ["^(a+)+$", "^(a*)*$", "^(a|a)*$", "^(a|aa)+$", "^((a+)b)*$", "^(?:a+){2,}$", "^(a+){2,5}$", "^a*a*a*a*$"]) {
+        for (const pattern of ["^(a+)+$", "^(a*)*$", "^(a|a)*$", "^(a|aa)+$", "^((a+)b)*$", "^(?:a+){2,}$", "^(a+){2,5}$", "^a*a*a*a*$", "^((a|a))*$", "^((a+))+$", "^(a?){30}a{30}$", "^(a|b?)+$", "^a{1,1000}a{1,1000}a{1,1000}a{1,1000}$", "^a?a?a?a?a?a?a?a{7}$"]) {
             const started = Date.now();
-            assert.throws(() => run(call("regex", { value: hang, pattern }), data), /repeat|choice/, pattern);
+            assert.throws(() => run(call("regex", { value: hang, pattern }), data), /repeat|choice|changing length|open-ended/, pattern);
             assert.ok(Date.now() - started < 500, `${pattern} must be refused, not run`);
         }
         for (const [pattern, value, expected] of [
             ["^[a-z]+@[a-z]+\\.[a-z]{2,}$", "ann@site.kr", true],
             ["^(?:010|011)-\\d{3,4}-\\d{4}$", "010-1234-5678", true],
             ["^(ab)?c+$", "abccc", true],
+            ["^\\d{2,3}-\\d{3,4}-\\d{4}$", "02-123-4567", true],
             ["^\\(a+\\)$", "(aaa)", true],
             ["^[(a+]+$", "(a+", true],
             ["^(a|b)$", "b", true],
