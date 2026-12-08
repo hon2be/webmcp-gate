@@ -169,6 +169,24 @@ describe("catalog functions", () => {
         assert.throws(() => run(call("regex", { value: "a", pattern: "(" }), data), /not a valid/);
     });
 
+    it("refuses patterns that can run for a very long time, and still runs ordinary ones", () => {
+        const hang = "a".repeat(30) + "!";
+        for (const pattern of ["^(a+)+$", "^(a*)*$", "^(a|a)*$", "^(a|aa)+$", "^((a+)b)*$", "^(?:a+){2,}$", "^(a+){2,5}$", "^a*a*a*a*$"]) {
+            const started = Date.now();
+            assert.throws(() => run(call("regex", { value: hang, pattern }), data), /repeat|choice/, pattern);
+            assert.ok(Date.now() - started < 500, `${pattern} must be refused, not run`);
+        }
+        for (const [pattern, value, expected] of [
+            ["^[a-z]+@[a-z]+\\.[a-z]{2,}$", "ann@site.kr", true],
+            ["^(?:010|011)-\\d{3,4}-\\d{4}$", "010-1234-5678", true],
+            ["^(ab)?c+$", "abccc", true],
+            ["^\\(a+\\)$", "(aaa)", true],
+            ["^[(a+]+$", "(a+", true],
+            ["^(a|b)$", "b", true],
+        ]) assert.equal(run(call("regex", { value, pattern }), data), expected, pattern);
+        assert.equal(run(call("regex", { value: "a".repeat(1001), pattern: "^a+$" }), data), false, "a very long text does not match, it is not scanned");
+    });
+
     it("combines booleans and counts from the list item", () => {
         assert.equal(run(call("and", { values: [true, { "@path": "/user/name" }] }), data), true);
         assert.equal(run(call("or", { values: [false, ""] }), data), false);

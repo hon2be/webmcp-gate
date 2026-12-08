@@ -36,7 +36,8 @@ export class A2uiFunctionError extends Error {
 const MAX_TEMPLATE = 4_096;
 const MAX_DEPTH = 8;
 const MAX_REGEX = 256;
-const MAX_REGEX_INPUT = 10_000;
+const MAX_REGEX_INPUT = 1_000;
+const MAX_REGEX_REPEATS = 3;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isBinding = (value: unknown): value is { "@path": string } => isObject(value) && typeof value["@path"] === "string";
@@ -74,13 +75,75 @@ const num = (value: unknown): number => (typeof value === "number" ? value : typ
 const isGiven = (value: unknown): boolean => !(value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0));
 
 /**
+ * Reads a pattern once and says why it could run for a very long time, or `undefined` when it looks safe.
+ * The engine backtracks, so a repeated group that holds another repeat or an alternation (`(a+)+`, `(a|a)*`) can take
+ * exponential time, and a row of unbounded repeats takes polynomial time. The pattern comes from the agent and the text
+ * from a person, and the page has one thread, so such a pattern is refused instead of run.
+ */
+export function regexRisk(pattern: string): string | undefined {
+    type Frame = { repeats: boolean; alternates: boolean };
+    const stack: Frame[] = [{ repeats: false, alternates: false }];
+    let last: { group?: Frame } | undefined; // what a quantifier would apply to
+    let unbounded = 0;
+    let inClass = false;
+    for (let i = 0; i < pattern.length; i++) {
+        const ch = pattern[i];
+        if (ch === "\\") { i++; last = {}; continue; }
+        if (inClass) { if (ch === "]") { inClass = false; last = {}; } continue; }
+        if (ch === "[") { inClass = true; continue; }
+        if (ch === "(") {
+            stack.push({ repeats: false, alternates: false });
+            if (pattern[i + 1] === "?") i += pattern[i + 2] === ":" ? 2 : pattern[i + 2] === "=" || pattern[i + 2] === "!" ? 2 : 1;
+            last = undefined;
+            continue;
+        }
+        if (ch === ")") {
+            const closed = stack.pop();
+            if (!closed || stack.length === 0) return undefined; // not a valid pattern, the engine says so
+            const parent = stack[stack.length - 1];
+            if (closed.repeats) parent.repeats = true;
+            last = { group: closed };
+            continue;
+        }
+        if (ch === "|") { stack[stack.length - 1].alternates = true; last = undefined; continue; }
+        let repeating = false;
+        let quantified = false;
+        if (ch === "*" || ch === "+") { repeating = true; quantified = true; unbounded++; }
+        else if (ch === "?") quantified = true;
+        else if (ch === "{") {
+            const match = /^\{(\d+)(?:(,)(\d*))?\}/.exec(pattern.slice(i));
+            if (match) {
+                quantified = true;
+                const open = match[2] !== undefined && match[3] === "";
+                const max = match[2] === undefined ? Number(match[1]) : match[3] === "" ? Infinity : Number(match[3]);
+                repeating = max > 1;
+                if (open) unbounded++;
+                i += match[0].length - 1;
+            }
+        }
+        if (!quantified) { last = {}; continue; }
+        if (pattern[i + 1] === "?" ) i++; // lazy
+        if (repeating) {
+            if (last?.group && (last.group.repeats || last.group.alternates)) return "A repeated group may not hold another repeat or a choice (like (a+)+ or (a|b)*), it can take far too long.";
+            stack[stack.length - 1].repeats = true;
+        }
+        last = {};
+    }
+    if (stack.length !== 1) return undefined;
+    if (unbounded > MAX_REGEX_REPEATS) return `A pattern may have at most ${MAX_REGEX_REPEATS} open-ended repeats (*, + or {n,}).`;
+    return undefined;
+}
+
+/**
  * The A2UI regex dialect: a portable subset of ECMAScript in Unicode mode, no flags. Backreferences, lookbehind,
- * named groups and `\p{}` are refused, which also removes the common ways to build a pattern that never finishes.
+ * named groups and `\p{}` are refused, and so are patterns that `regexRisk` says could run for a very long time.
  */
 function testRegex(value: unknown, pattern: unknown): boolean {
     if (typeof pattern !== "string") throw new A2uiFunctionError("INVALID_ARGUMENT", "regex needs a pattern string.");
     if ([...pattern].length > MAX_REGEX) throw new A2uiFunctionError("INVALID_ARGUMENT", `A pattern is at most ${MAX_REGEX} characters.`);
     if (/\\[1-9k]|\(\?<|\\[pP]\{/.test(pattern)) throw new A2uiFunctionError("INVALID_ARGUMENT", "Backreferences, lookbehind, named groups and \\p{} are not part of the regex dialect.");
+    const risk = regexRisk(pattern);
+    if (risk) throw new A2uiFunctionError("INVALID_ARGUMENT", risk);
     const subject = text(value);
     if (subject.length > MAX_REGEX_INPUT) return false;
     try {
@@ -144,7 +207,7 @@ const BASIC: Record<string, A2uiFunction> = {
         const n = num(value);
         return Number.isFinite(n) && (min === undefined || n >= num(min)) && (max === undefined || n <= num(max));
     },
-    email: ({ value }) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text(value)) && text(value).length <= 254,
+    email: ({ value }) => text(value).length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text(value)), // the length first, so a long text is never scanned
     and: ({ values }) => Array.isArray(values) && values.every(Boolean),
     or: ({ values }) => Array.isArray(values) && values.some(Boolean),
     not: ({ value }) => !value,
