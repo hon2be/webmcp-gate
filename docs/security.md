@@ -72,3 +72,82 @@ The rate of 10 billion per second is a round figure for a fast GPU. It is my est
 - The `attach_file` secret checks match patterns and can miss. An agent that can read files itself can still pass content through `call`. The page's approval dialog is the last check, so show the whole path there.
 - **A race inside the folder.** A file is checked by its real path and then opened. `O_NOFOLLOW` only covers the last name, so a folder in the middle of the path could be swapped for a link between the check and the open. After opening, the relay resolves the path again and compares the open file with what the path names now (same device and inode), before and after reading, and refuses the file if they differ. That covers a swap that stays in place and one that is put back right after the open, because the open file is then the outside one while the path names the inside one. Both cases are tested. Node has no `openat`, so this is a check after the fact, not a way to open without following links. What the inode check cannot see is a hard link: a file inside the folder that is another name for a file outside it. The relay refuses any file with more than one hard link. A program that can write inside your folder can still cause other trouble, so `dir` should be a dedicated folder that only you can write to.
 - If no answer comes in time, whether the action ran is unknown. The agent is told to check the result before retrying.
+
+## Proposal for TLS on the loopback connection
+
+The existing loopback WebSocket uses `ws://`. The mutual HMAC handshake
+authenticates possession of the pairing code. Tool arguments and results travel
+without transport encryption after the handshake.
+
+Add an opt-in `wss://` mode for installations that need confidentiality and
+integrity for tool traffic on the loopback interface. Keep the localhost bind,
+Origin allowlist and per-call approval checks. Use separate tab credentials
+for the WSS mode.
+
+- Have the relay load a per-installation server certificate and private key.
+  The certificate must cover the exact address used by the tab, including an
+  IP address SAN when connecting to `127.0.0.1`.
+- Document how users explicitly establish browser trust in their local
+  certificate or issuing CA. Keep private keys local and protect them with
+  appropriate OS permissions.
+- When TLS is configured, fail closed on certificate and handshake errors.
+  Avoid automatic fallback to `ws://`.
+- Verify that a trusted certificate and valid pairing code permit a tool call,
+  an untrusted or mismatched certificate stops the connection before pairing,
+  and an invalid pairing code is rejected after TLS negotiation. Verify that
+  a loopback capture does not expose tool arguments or results as plaintext.
+
+### Server identity and per-tab authentication
+
+Generate one TLS server certificate and private key per relay installation.
+The browser verifies that certificate and negotiates separate TLS traffic keys
+for every connection. The browser WebSocket API does not select a TLS client
+certificate per tab, so authenticate each tab with an application-level key pair.
+
+- Generate a fresh signing key pair in each tab using Web Crypto. Keep the
+  non-extractable private key in memory and do not share it through storage
+  or messaging. Send only the public key to the relay.
+- Issue a short-lived, single-use pairing authorization for the intended
+  Origin and tab public key. Have the approval flow confirm the key fingerprint
+  over a trusted path. Verify Origin and proof of private-key possession before
+  atomically consuming the authorization and registering that public key.
+- For each connection, require the tab to sign a fresh relay challenge bound
+  to the connection, Origin, and protocol purpose. Verify it with the approved
+  public key before accepting tool registrations. Bind permissions, approvals,
+  and results to the authenticated connection and tab ID. Expire the tab's
+  authorization when it disconnects and require fresh approval after reload.
+- Test simultaneous tabs from different origins and two tabs from the same
+  Origin. Confirm that another tab cannot use the first tab's approval,
+  public key alone, or an earlier signature. Test isolation of tool calls
+  and results and confirm that closing one tab leaves the other connected.
+
+This design isolates independently authorized connections. Script execution
+inside an authorized tab can still act with that tab's privileges.
+
+### Expiry and renewal
+
+- A one-time pairing authorization expires after five minutes by default.
+  Successful authentication consumes it. Re-pairing requires user approval.
+- An authenticated tab can call tools for one hour by default. The relay
+  enforces a hard deadline four hours after initial user approval, regardless
+  of renewals or configuration. Heartbeats only check liveness.
+- Before expiry, an approved tab may request renewal on its authenticated WSS
+  connection. The relay issues a fresh, short-lived, single-use challenge
+  bound to that connection, its Origin, and the renewal purpose. The tab signs
+  it with its existing private key. The relay verifies the signature with the
+  public key registered at pairing and atomically consumes the challenge.
+  The renewed expiry is the earlier of one configured access interval from
+  successful renewal and the original four-hour deadline. Renewal preserves
+  the existing permissions and issues no bearer refresh token.
+- At expiry or disconnect, revoke that tab’s authorization, reject pending
+  approvals, cancel in-flight work where possible, and close the socket.
+  Reconnection requires a new key pair and user approval. Cancellation cannot
+  undo work already executed.
+- Test valid renewal, rejected replay and cross-tab signatures, renewal racing
+  expiry or disconnect, and enforcement of the four-hour cap. Check expiry
+  again when executing an approved call.
+
+TLS protects traffic between the tab and relay. Access to the endpoints,
+clipboard, or secrets held by either process remains subject to OS permissions.
+PKCE applies to OAuth authorization-code exchange, which this connection
+does not perform.
