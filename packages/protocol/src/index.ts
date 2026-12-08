@@ -57,7 +57,7 @@ export type BridgeMessage =
     | { type: "welcome"; protocol: number }
     | { type: "renewChallenge"; nonce: string }
     | { type: "access"; renewAfterMs: number | null }
-    | { type: "call"; id: string; name: string; input: Record<string, unknown>; expiresAt: number }
+    | { type: "call"; jobHash?: string; id: string; name: string; input: Record<string, unknown>; expiresAt: number }
     | { type: "checked"; id: string; ok: boolean }
     | { type: "cancel"; id: string };
 

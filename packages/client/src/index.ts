@@ -15,6 +15,8 @@ export interface HostTool extends TabTool {
 
 /** What a tool gets while it runs. */
 export interface RunContext {
+    /** Stable job reference when supported by the relay. */
+    jobHash?: string;
     /** Cancel or time-out. */
     signal: AbortSignal;
     /**
@@ -159,7 +161,7 @@ export function connectBridge(options: ConnectOptions): BridgeHost {
         const timer = setTimeout(() => controller.abort(), message.expiresAt - Date.now());
         const signal = deadlineSignal(controller, message.expiresAt);
         try {
-            const result = await tool.execute(message.input, { signal, confirmLive: () => confirmLive(message.id, signal) });
+            const result = await tool.execute(message.input, { jobHash: message.jobHash, signal, confirmLive: () => confirmLive(message.id, signal) });
             send({ type: "result", id: message.id, result });
         } catch (error) {
             send({ type: "result", id: message.id, error: error instanceof Error ? error.message : String(error) });

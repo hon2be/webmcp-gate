@@ -46,7 +46,7 @@ export interface BridgeStatus {
 /** What custom tools get to reach the tab with. */
 export interface BridgeApi {
     /** Runs a tab tool. Rejects when no tab is connected, the tool is gone, or the call times out. `tab` is needed when several tabs are connected. With `options.ordered` the call waits for earlier ordered calls on the same tab (one at a time, in order), use it for calls that change things. */
-    call(name: string, input?: Record<string, unknown>, signal?: AbortSignal, tab?: string, options?: { ordered?: boolean }): Promise<unknown>;
+    call(name: string, input?: Record<string, unknown>, signal?: AbortSignal, tab?: string, options?: { ordered?: boolean; jobId?: string }): Promise<unknown>;
     /** A tab's tools, `null` when no tab is connected. `tab` is needed when several are. */
     tools(tab?: string): TabTool[] | null;
     status(): BridgeStatus;

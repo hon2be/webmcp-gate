@@ -180,12 +180,12 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
         "call",
         {
             description: "Runs a tab tool by name. This includes clicking, saving, deleting and deploying. The page may ask the user to approve.",
-            inputSchema: { name: z.string(), input, tab },
+            inputSchema: { name: z.string(), input, tab, jobId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional().describe("Unique ID saved for this logical job. Reuse only for an authorized retry. Never automatically retry an unknown outcome.") },
             annotations: { readOnlyHint: false, destructiveHint: true },
         },
-        ({ name, input: toolInput, tab }, extra) => respond(max, async () => {
+        ({ name, input: toolInput, tab, jobId }, extra) => respond(max, async () => {
             const tabId = pinTab(link, tab);
-            return forward(link, findTool(link, name, tabId).name, toolInput, extra.signal, tabId, { ordered: true });
+            return forward(link, findTool(link, name, tabId).name, toolInput, extra.signal, tabId, { ordered: true, jobId });
         }),
     );
 
