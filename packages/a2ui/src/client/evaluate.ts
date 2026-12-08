@@ -197,6 +197,15 @@ function fraction(decimals: unknown): Intl.NumberFormatOptions {
     return Number.isInteger(places) && places >= 0 && places <= 20 ? { minimumFractionDigits: places, maximumFractionDigits: places } : {};
 }
 
+/** One `@`, text on both sides, and a domain of non-empty labels with at least one dot. Splits instead of a regex, so the time is linear. */
+function isEmail(value: string): boolean {
+    if (value.length > 254 || /\s/.test(value)) return false;
+    const parts = value.split("@");
+    if (parts.length !== 2 || !parts[0]) return false;
+    const labels = parts[1].split(".");
+    return labels.length >= 2 && labels.every((label) => label.length > 0);
+}
+
 const BASIC: Record<string, A2uiFunction> = {
     required: ({ value }) => isGiven(value),
     regex: ({ value, pattern }) => testRegex(value, pattern),
@@ -208,7 +217,7 @@ const BASIC: Record<string, A2uiFunction> = {
         const n = num(value);
         return Number.isFinite(n) && (min === undefined || n >= num(min)) && (max === undefined || n <= num(max));
     },
-    email: ({ value }) => text(value).length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text(value)), // the length first, so a long text is never scanned
+    email: ({ value }) => isEmail(text(value)),
     and: ({ values }) => Array.isArray(values) && values.every(Boolean),
     or: ({ values }) => Array.isArray(values) && values.some(Boolean),
     not: ({ value }) => !value,

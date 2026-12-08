@@ -75,6 +75,8 @@ export function setAt(root: unknown, tokens: readonly string[], value: unknown):
 }
 
 function assign(node: Record<string, unknown> | unknown[], token: string, value: unknown): void {
+    // checked here too, not only in setAt, so no caller can write a key that reaches the prototype
+    if (token === "__proto__" || token === "constructor" || token === "prototype") throw new Error(`Refused path key: ${token}`);
     if (Array.isArray(node)) {
         if (token === "-") node.push(value);
         else if (/^(0|[1-9]\d*)$/.test(token) && Number(token) <= node.length) node[Number(token)] = value;
@@ -85,6 +87,7 @@ function assign(node: Record<string, unknown> | unknown[], token: string, value:
 }
 
 function remove(node: Record<string, unknown> | unknown[], token: string): void {
+    if (token === "__proto__" || token === "constructor" || token === "prototype") return;
     if (Array.isArray(node)) {
         if (/^(0|[1-9]\d*)$/.test(token) && Number(token) < node.length) node.splice(Number(token), 1);
     } else {

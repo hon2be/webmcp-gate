@@ -159,6 +159,11 @@ describe("catalog functions", () => {
         assert.equal(run(call("numeric", { value: "x" , min: 1 }), data), false);
         assert.equal(run(call("email", { value: "a@b.co" }), data), true);
         assert.equal(run(call("email", { value: "a@b" }), data), false);
+        for (const bad of ["a@b..c", "@b.co", "a@@b.co", "a b@c.co", "a@b.", "a@.b", "!@" + "!.".repeat(120)]) {
+            assert.equal(run(call("email", { value: bad }), data), false, bad);
+        }
+        assert.equal(run(call("email", { value: "a.b@c.d.example" }), data), true);
+        assert.equal(run(call("email", { value: `a@${"b".repeat(260)}.co` }), data), false, "longer than 254");
         assert.equal(run(call("regex", { value: "ab12", pattern: "^[a-z]+\\d+$" }), data), true);
     });
 
