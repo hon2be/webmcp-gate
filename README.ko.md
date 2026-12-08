@@ -77,7 +77,7 @@ await host.registerTool({
 
 자세한 설명은 [docs/integrating.md](docs/integrating.md)(영문)에 있습니다. 통신 규약이 공개돼 있어서([docs/protocol.md](docs/protocol.md)) 직접 클라이언트를 만들어도 됩니다.
 
-패키지: `@webmcp-gate/client`(페이지), `@webmcp-gate/server`(중계와 CLI), `@webmcp-gate/protocol`(공통 타입). 모두 `0.2.0`입니다. 1.0 미만이라 마이너 버전 사이에 API가 바뀔 수 있습니다. MCP 설정에는 정확한 버전(`@webmcp-gate/server@0.2.0`)을 고정하세요. 버전 없이 `npx -y`를 쓰면 최신 버전을 받습니다.
+패키지: `@webmcp-gate/client`(페이지), `@webmcp-gate/server`(중계와 CLI), `@webmcp-gate/protocol`(공통 타입). `client` · `server` · `protocol` 은 `0.2.0`, `a2ui` 는 `0.2.1`입니다. 1.0 미만이라 마이너 버전 사이에 API가 바뀔 수 있습니다. MCP 설정에는 정확한 버전(`@webmcp-gate/server@0.2.0`)을 고정하세요. 버전 없이 `npx -y`를 쓰면 최신 버전을 받습니다.
 
 ## 설정
 
