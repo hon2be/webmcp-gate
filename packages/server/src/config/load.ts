@@ -44,9 +44,9 @@ const hookStage = z.enum(HOOK_STAGES);
 const hookMatch = z.object({
     tool: z.union([z.string(), z.array(z.string())]).optional(),
     // only what the relay really sets: a rule on anything else could never fire, so it is an error, not a rule that silently does nothing
-    effect: z.array(z.enum(["read", "write"], { error: "the relay knows only read and write (write is every tool not marked read-only)" })).optional(),
-    kind: z.array(z.enum(["tab", "relay"], { error: "the relay sets kind tab or relay only (the tab's own kind is `tab.kind` for `when`)" })).optional(),
-    brand: z.undefined({ error: "the relay has no brand, so a rule on brand could never match" }).optional(),
+    effect: z.array(z.enum(["read", "write"], { message: "the relay knows only read and write (write is every tool not marked read-only)" })).optional(),
+    kind: z.array(z.enum(["tab", "relay"], { message: "the relay sets kind tab or relay only (the tab's own kind is `tab.kind` for `when`)" })).optional(),
+    brand: z.undefined({ message: "the relay has no brand, so a rule on brand could never match" }).optional(),
 }).strict();
 const hookRule = z.object({
     name: z.string().min(1).max(60),
