@@ -33667,11 +33667,23 @@ function createMasker(options = {}) {
   const keywordGlobal = new RegExp(KEYWORD, "gi");
   const extraPatterns = options.extraPatterns ?? [];
   const SHAPE = new RegExp(`${KEYWORD}|eyJ|bearer|cookie|authorization|%3[da]|[A-Za-z0-9_-]{32}`, "i");
+  const SECRET_SHAPE = new RegExp(`${KEYWORD}|bearer|eyJ|cookie|authorization|%(?:3[dfa]|2[67]|23|2c|3b)`, "i");
   const VALUE_END = /[&\s"';,#}\]]/;
   const ENCODED_VALUE_END = /^(%26|%23|%3B|%2C|%22|%27)/i;
   const LONG_BLOB = /[A-Za-z0-9_-]{32,}/g;
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  const ID_KEY_BEFORE = /(?:^|[^A-Za-z0-9])[A-Za-z0-9_.-]*(?:[a-z]Id|_id|-id|\bid|uuid|guid)[\\"'\s]*(?:[:=]|%3[da])[\\"'\s]*$/;
+  const isIdKey = (key) => /(?:^|[_.-])(?:id|ids|idx|uuid|guid)$/i.test(key) || /[a-z](?:Id|Ids|Idx|ID|Uuid|UUID|Guid)[A-Z]?$/.test(key);
+  const followsIdKey = (before) => {
+    const found = /([A-Za-z0-9_.-]+)[\\"'\s]*(?:[:=]|%3[da]|\s)[\\"'\s]*$/i.exec(before);
+    return found !== null && !hasKeyword.test(found[1]) && isIdKey(found[1].split(".").pop() ?? "");
+  };
+  const FILE = /^\w[\w.-]*\.[A-Za-z0-9]{1,6}$/;
+  const looksLikeFile = (word, before, after) => {
+    if (before === "/" || before === "\\" || after === "/" || after === "\\") return true;
+    if (!FILE.test(word)) return false;
+    return word.split(".").slice(0, -1).filter((piece) => piece.length >= 32).length <= 1;
+  };
+  let blobsAllowed = false;
   const quoteTokenAt = (text2, i) => {
     let j = i;
     while (text2[j] === "\\") j += 1;
@@ -33763,7 +33775,7 @@ function createMasker(options = {}) {
         }
       }
       if (valueStart < 0) {
-        if (word.length >= 32 && /[A-Za-z0-9_-]{32}/.test(word) && !UUID.test(word) && !ID_KEY_BEFORE.test(text2.slice(Math.max(0, start - 80), start))) {
+        if (word.length >= 32 && !blobsAllowed && /[A-Za-z0-9_-]{32}/.test(word) && !UUID.test(word) && !looksLikeFile(word, text2[start - 1], text2[end]) && !followsIdKey(text2.slice(Math.max(0, start - 80), start))) {
           out2.push(text2.slice(last, start), word.replace(LONG_BLOB, MASK2));
           last = end;
         }
@@ -33814,7 +33826,7 @@ function createMasker(options = {}) {
     const direct = maskOnce(text2);
     if (!/%[0-9a-f]{2}/i.test(text2)) return direct;
     const decoded = decodeAll(text2);
-    if (decoded.broken && (hasKeyword.test(text2) || hasKeyword.test(decoded.text))) return { text: MASK2, open: false };
+    if (decoded.broken && (SECRET_SHAPE.test(text2) || SECRET_SHAPE.test(decoded.text) || maskOnce(decoded.text).text !== decoded.text)) return { text: MASK2, open: false };
     const masked = maskOnce(decoded.text);
     return masked.text !== decoded.text ? masked : direct;
   };
@@ -33898,6 +33910,14 @@ function createMasker(options = {}) {
     const masked = maskText2(text2);
     return masked.length > maxText ? `${safeCut(masked, maxText)}\u2026(${masked.length} chars, first ${maxText} kept)` : masked;
   };
+  const withBlobs = (work) => {
+    blobsAllowed = true;
+    try {
+      return work();
+    } finally {
+      blobsAllowed = false;
+    }
+  };
   const maskValue2 = (value) => {
     const seen = /* @__PURE__ */ new WeakSet();
     let budget = maxTotal;
@@ -33933,7 +33953,10 @@ function createMasker(options = {}) {
         result = current.length > maxItems ? [...head, `\u2026(${current.length} items, first ${maxItems} kept)`] : head;
       } else {
         result = Object.fromEntries(
-          Object.entries(current).map(([key, item]) => [maskAndClip2(key), SECRET_KEY2.test(key) ? MASK2 : walk(item, depth + 1)])
+          Object.entries(current).map(([key, item]) => [
+            maskAndClip2(key),
+            SECRET_KEY2.test(key) ? MASK2 : isIdKey(key) && typeof item === "string" ? withBlobs(() => walk(item, depth + 1)) : walk(item, depth + 1)
+          ])
         );
       }
       seen.delete(current);

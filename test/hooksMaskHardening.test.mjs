@@ -230,3 +230,31 @@ test("the size budget with several items: the last one that does not fit is cut 
     assert.match(text, /size limit/);
     assert.ok(text.includes("short one"));
 });
+
+test("an id without hyphens, a long file name and a path stay visible; a keyless hex or base64url blob is still hidden", () => {
+    const hex = "3f2b8c1e9a4d4e6b8c1f2a7d5e9b0c13";
+    for (const value of [{ id: hex }, { data: { set_id: hex } }, { articleIdB: hex }, { targetIdx: hex }, { uuid: hex }, { ids: hex }]) {
+        assert.ok(JSON.stringify(m.maskValueSafe(value)).includes(hex), JSON.stringify(value));
+    }
+    assert.ok(m.maskText(`id="${hex}"`).includes(hex));
+    assert.ok(m.maskText(`data.id=${hex}`).includes(hex));
+    assert.ok(m.maskText(`Delete id ${hex}?`).includes(hex));
+    assert.ok(m.maskText("file: quarterly-report-of-the-whole-school-final-version.pdf ok").includes("quarterly-report"));
+    assert.ok(m.maskText("path /uploads/aaaaaaaaaaaabbbbbbbbbbbbccccccccccccdddd/x").includes("aaaaaaaaaaaabbbb"));
+    assert.ok(!m.maskValueSafe({ name: hex }).name.includes(hex));
+    assert.ok(!m.maskText(`value ${hex} end`).includes(hex));
+    assert.ok(!m.maskText(`${"A1b2C3d4".repeat(6)} alone`).includes("A1b2C3d4A1b2"));
+    // an id key does not switch the secret rules off
+    assert.ok(!m.maskValueSafe({ id: `token=${S}` }).id.includes(S));
+    assert.ok(!m.maskValueSafe({ id_token: hex }).id_token.includes(hex));
+    // two long pieces with a dot are not a file name
+    const dotted = `${"Ab1".repeat(14)}.${"Cd2".repeat(14)}.sig`;
+    assert.ok(!m.maskText(`x ${dotted} y`).includes("Ab1Ab1Ab1Ab1Ab1"));
+});
+
+test("a broken %XX with only an encoded delimiter or a secret word hides the whole text; harmless broken text stays", () => {
+    for (const text of ["%E0%A4%A%3Fabc123%26x", "%E0%A4%A a%3Db", "%E0%A4%A%23frag", "%E0%A4%A%2Cx", "%E0%A4%A%3Bx", "%E0%A4%A secret", "%E0%A4%A Bearer abc"]) {
+        assert.equal(m.maskText(text), "[masked]", text);
+    }
+    assert.ok(m.maskText("안녕 %E0%A4%A 하세요").includes("안녕"));
+});
