@@ -70,6 +70,18 @@ What the masker hides (`createMasker`, same rules in the CMS):
 
 The text is edited in place, never parsed and written again, so what a person is asked to approve keeps its keys, duplicate keys, big integers and spacing. One pass, linear in the length (no backtracking).
 
+Hiding versus showing (what a person must still be able to read in an approval text):
+
+| Text | Shown or hidden |
+|---|---|
+| value of a secret key (`token`, `password`, `api_key` …) | hidden, whatever it looks like |
+| value of an id key (`id`, `set_id`, `articleIdB`, `targetIdx`, `uuid`, `ids`) or the word after `id ` | shown at any length, also a 32-char hex. A secret word inside it is still hidden |
+| UUID (8-4-4-4-12) | shown |
+| file name with an extension (`quarterly-report-final.pdf`) and path segments next to `/` | shown. Several long pieces joined by dots (`<blob>.<blob>.sig`) are not a file name |
+| a run of 32+ letters/digits/`_`/`-` with no key (hex, base64url, hash) | hidden (it may be a secret nobody named) |
+| broken `%XX` with a secret word, `Bearer`, `eyJ`, `cookie`, or an encoded delimiter (`%3D %3A %3F %26 %23 %2C %3B`) | the whole text is hidden |
+| broken `%XX` with none of these | shown as it is |
+
 If masking itself throws, the whole value is hidden (`maskValueSafe` / `maskTextSafe`). Strings are not cut to a length by the relay's masker; cutting is `maxResultChars`'s job. `createMasker({ maxText, maxItems, maxDepth, maxTotal, hardLimit, … })` clips for hosts that want it. Past `hardLimit` a text is masked in windows and keeps its size (it is not cut).
 
 ## Writing a hook

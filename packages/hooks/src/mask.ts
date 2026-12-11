@@ -68,13 +68,29 @@ export function createMasker(options: MaskOptions = {}): Masker {
 
     /** A secret shape the single pass cares about. Text without any of them (and without a long blob) is returned as it is. */
     const SHAPE = new RegExp(`${KEYWORD}|eyJ|bearer|cookie|authorization|%3[da]|[A-Za-z0-9_-]{32}`, "i");
+    /** With a broken `%XX` the two readings of a text can differ. Any sign of a secret, or an encoded delimiter, and all of it is hidden. */
+    const SECRET_SHAPE = new RegExp(`${KEYWORD}|bearer|eyJ|cookie|authorization|%(?:3[dfa]|2[67]|23|2c|3b)`, "i");
     const VALUE_END = /[&\s"';,#}\]]/;
     const ENCODED_VALUE_END = /^(%26|%23|%3B|%2C|%22|%27)/i;
     /** A long run of base64url or hex hides even without a key (it may be a secret nobody named). */
     const LONG_BLOB = /[A-Za-z0-9_-]{32,}/g;
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    /** What stands before a value that names a thing, not a secret: `"id": `, `userId=`, `uuid:` … Those are shown (a person has to see what a call is about). */
-    const ID_KEY_BEFORE = /(?:^|[^A-Za-z0-9])[A-Za-z0-9_.-]*(?:[a-z]Id|_id|-id|\bid|uuid|guid)[\\"'\s]*(?:[:=]|%3[da])[\\"'\s]*$/;
+    /** A key that names a thing, not a secret: `id`, `set_id`, `articleIdB`, `uuid`, `ids`, `idx` … Its value is shown at any length, so a person can tell what a call is about. */
+    const isIdKey = (key: string): boolean => /(?:^|[_.-])(?:id|ids|idx|uuid|guid)$/i.test(key) || /[a-z](?:Id|Ids|Idx|ID|Uuid|UUID|Guid)[A-Z]?$/.test(key);
+    /** The word right before a value (`id=`, `"setId":`, `id `) is an id key. */
+    const followsIdKey = (before: string): boolean => {
+        const found = /([A-Za-z0-9_.-]+)[\\"'\s]*(?:[:=]|%3[da]|\s)[\\"'\s]*$/i.exec(before);
+        return found !== null && !hasKeyword.test(found[1]) && isIdKey(found[1].split(".").pop() ?? "");
+    };
+    /** A file name (`report-of-the-quarter-final-version.pdf`) or a path is not a secret blob. A dotted run of several long pieces still is. */
+    const FILE = /^\w[\w.-]*\.[A-Za-z0-9]{1,6}$/;
+    const looksLikeFile = (word: string, before: string | undefined, after: string | undefined): boolean => {
+        if (before === "/" || before === "\\" || after === "/" || after === "\\") return true;
+        if (!FILE.test(word)) return false;
+        return word.split(".").slice(0, -1).filter((piece) => piece.length >= 32).length <= 1;
+    };
+    /** Set while `maskValue` masks the value of an id key: the long-blob rule is off for it, every secret rule stays on. */
+    let blobsAllowed = false;
 
     /** The backslashes and the quote at `i` (`\\\"`), or "" when there is none. A quote with backslashes before it is one delimiter, not a quote inside a string. */
     const quoteTokenAt = (text: string, i: number): string => {
@@ -183,7 +199,7 @@ export function createMasker(options: MaskOptions = {}): Masker {
                 }
             }
             if (valueStart < 0) {
-                if (word.length >= 32 && /[A-Za-z0-9_-]{32}/.test(word) && !UUID.test(word) && !ID_KEY_BEFORE.test(text.slice(Math.max(0, start - 80), start))) {
+                if (word.length >= 32 && !blobsAllowed && /[A-Za-z0-9_-]{32}/.test(word) && !UUID.test(word) && !looksLikeFile(word, text[start - 1], text[end]) && !followsIdKey(text.slice(Math.max(0, start - 80), start))) {
                     out.push(text.slice(last, start), word.replace(LONG_BLOB, MASK));
                     last = end;
                 }
@@ -247,7 +263,7 @@ export function createMasker(options: MaskOptions = {}): Masker {
         if (!/%[0-9a-f]{2}/i.test(text)) return direct;
         const decoded = decodeAll(text);
         // a broken escape plus a secret word anywhere: the two readings can disagree, so nothing is trusted and all of it is hidden
-        if (decoded.broken && (hasKeyword.test(text) || hasKeyword.test(decoded.text))) return { text: MASK, open: false };
+        if (decoded.broken && (SECRET_SHAPE.test(text) || SECRET_SHAPE.test(decoded.text) || maskOnce(decoded.text).text !== decoded.text)) return { text: MASK, open: false };
         const masked = maskOnce(decoded.text);
         // a token was hidden only after decoding: give back the decoded, masked form (safer than re-encoding it)
         return masked.text !== decoded.text ? masked : direct;
@@ -339,6 +355,11 @@ export function createMasker(options: MaskOptions = {}): Masker {
         return masked.length > maxText ? `${safeCut(masked, maxText)}…(${masked.length} chars, first ${maxText} kept)` : masked;
     };
 
+    const withBlobs = <T,>(work: () => T): T => {
+        blobsAllowed = true;
+        try { return work(); } finally { blobsAllowed = false; }
+    };
+
     const maskValue = (value: unknown): unknown => {
         const seen = new WeakSet<object>();
         let budget = maxTotal;
@@ -372,7 +393,10 @@ export function createMasker(options: MaskOptions = {}): Masker {
                 result = current.length > maxItems ? [...head, `…(${current.length} items, first ${maxItems} kept)`] : head;
             } else {
                 result = Object.fromEntries(
-                    Object.entries(current).map(([key, item]) => [maskAndClip(key), SECRET_KEY.test(key) ? MASK : walk(item, depth + 1)]),
+                    Object.entries(current).map(([key, item]) => [
+                        maskAndClip(key),
+                        SECRET_KEY.test(key) ? MASK : isIdKey(key) && typeof item === "string" ? withBlobs(() => walk(item, depth + 1)) : walk(item, depth + 1),
+                    ]),
                 );
             }
             seen.delete(current);
