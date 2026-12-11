@@ -34134,9 +34134,9 @@ var hookStage = external_exports.enum(HOOK_STAGES);
 var hookMatch = external_exports.object({
   tool: external_exports.union([external_exports.string(), external_exports.array(external_exports.string())]).optional(),
   // only what the relay really sets: a rule on anything else could never fire, so it is an error, not a rule that silently does nothing
-  effect: external_exports.array(external_exports.enum(["read", "write"], { error: "the relay knows only read and write (write is every tool not marked read-only)" })).optional(),
-  kind: external_exports.array(external_exports.enum(["tab", "relay"], { error: "the relay sets kind tab or relay only (the tab's own kind is `tab.kind` for `when`)" })).optional(),
-  brand: external_exports.undefined({ error: "the relay has no brand, so a rule on brand could never match" }).optional()
+  effect: external_exports.array(external_exports.enum(["read", "write"], { message: "the relay knows only read and write (write is every tool not marked read-only)" })).optional(),
+  kind: external_exports.array(external_exports.enum(["tab", "relay"], { message: "the relay sets kind tab or relay only (the tab's own kind is `tab.kind` for `when`)" })).optional(),
+  brand: external_exports.undefined({ message: "the relay has no brand, so a rule on brand could never match" }).optional()
 }).strict();
 var hookRule = external_exports.object({
   name: external_exports.string().min(1).max(60),
