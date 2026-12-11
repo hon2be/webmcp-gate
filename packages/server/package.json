@@ -56,6 +56,7 @@
     "dependencies": {
         "@modelcontextprotocol/sdk": "^1.32.2",
         "@webmcp-gate/a2ui": "^0.2.0",
+        "@webmcp-gate/hooks": "^0.2.0",
         "@webmcp-gate/protocol": "^0.2.0",
         "jose": "^6.2.19",
         "ws": "^8.23.1",
