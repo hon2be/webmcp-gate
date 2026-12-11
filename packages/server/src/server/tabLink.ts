@@ -7,6 +7,7 @@ import { createServer, type Server as HttpsServer } from "node:https";
 import { startPinnedTransport } from "./pinnedTransport.ts";
 import { createPublicKey, randomBytes, randomInt, randomUUID, verify } from "node:crypto";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
+import { HookRefusal, type HookContext, type HookRuntime, type HookTool } from "@webmcp-gate/hooks";
 import {
     CLOSE, PROTOCOL_VERSION, RENEW_AFTER_MS, SOCKET_PATH, TAB_NAME, identityForPeer, formatConnection, proofText, renewalText, tabKeyProofText,
     type SessionIdentity, type BridgeMessage, type TabMessage, type TabTool,
@@ -14,6 +15,7 @@ import {
 import type { BridgeApi, BridgeStatus, ResolvedConfig } from "../config/types.ts";
 import { createAuth, type Principal } from "../auth/index.ts";
 import { closeCodeFor, proofCredential } from "../auth/transports/ws.ts";
+import { createCoreRuntime } from "./hooks.ts";
 
 const HELLO_TIMEOUT_MS = 5_000;
 const PAIRING_TIMEOUT_MS = 60_000;
@@ -124,9 +126,19 @@ export class TabLink {
     /** Only lanes that have a call running or waiting. A lane is dropped when it goes idle, so this doesn't grow. */
     private readonly lanes = new Map<string, Lane>();
     private readonly config: LinkConfig;
+    /** The lifecycle hooks. Every call to a tab goes through them, whoever makes it (a built-in tool, a custom tool, an extra). */
+    readonly hooks: HookRuntime;
+    /** Asks a person on behalf of a hook that wants approval. Set by the bridge, which owns the MCP connection. */
+    private approver?: (message: string, signal?: AbortSignal) => Promise<boolean>;
 
-    constructor(config: LinkConfig, private readonly getIdentity?: () => SessionIdentity, private readonly requireAccount = false) {
+    constructor(config: LinkConfig, private readonly getIdentity?: () => SessionIdentity, private readonly requireAccount = false, hooks?: HookRuntime) {
         this.config = config;
+        this.hooks = hooks ?? createCoreRuntime();
+    }
+
+    /** Who asks a person when a hook wants approval. Without one, such a call is refused. */
+    setApprover(approver: (message: string, signal?: AbortSignal) => Promise<boolean>): void {
+        this.approver = approver;
     }
 
     /** Starts listening on the first free port in range. `false` when all are taken. */
@@ -281,6 +293,8 @@ export class TabLink {
                     alive = false;
                     socket.ping();
                 }, HEARTBEAT_MS);
+                // watchers only: a hook can see that a tab came, it can't hold the tab back (a refusal is the origin check's and the pairing's job)
+                await this.hooks.run("session-start", { tab: this.tabInfo(joined) });
                 this.send(socket, { type: "welcome", protocol: PROTOCOL_VERSION });
                 if (publicKey) {
                     const now = Date.now();
@@ -309,7 +323,10 @@ export class TabLink {
             }
             if (message.type === "tools" && Array.isArray(message.tools)) {
                 const valid = message.tools.slice(0, MAX_TOOLS).filter((tool) => TOOL_NAME.test(tool?.name) && typeof tool.description === "string");
-                joined.tools = new Map(valid.map((tool) => [tool.name, tool]));
+                const listed = await this.registerTools(joined, valid);
+                // the tab can have left while the hooks were running
+                if (!this.connected.has(joined.id)) return;
+                joined.tools = new Map(listed.map((tool) => [tool.name, tool]));
             } else if (message.type === "check") {
                 // the tab asks after a person approved: only a call still being waited for may run
                 const waiting = this.pending.get(message.id);
@@ -359,7 +376,7 @@ export class TabLink {
     }
 
     private dropTab(tab: Tab, reason: string): void {
-        this.connected.delete(tab.id);
+        if (this.connected.delete(tab.id)) void this.hooks.run("session-end", { tab: this.tabInfo(tab), reason }).catch(() => undefined);
         // first, so the waiting calls hear "not sent" and not the "may have run" of the call that was on the tab
         for (const lane of this.lanes.values()) {
             lane.queue = lane.queue.filter((queued) => {
@@ -493,11 +510,72 @@ export class TabLink {
         const tab = this.select(tabRef);
         if (!tab.tools.has(name)) throw new Error(`The page has no tool named ${name} right now.`);
         if (signal?.aborted) throw new Error("The call was cancelled.");
-        return options.ordered ? this.enqueue(tab, name, input, signal) : this.dispatch(tab, name, input, signal);
+        const base = { tool: this.hookTool(name, tab.tools.get(name)), tab: this.tabInfo(tab) };
+        // a refusal is told to the watchers (on-refuse) and then stops the call. Nothing has been sent to the tab yet
+        const stop = async (reason: string, input: Record<string, unknown>): Promise<never> => {
+            await this.hooks.run("on-refuse", { ...base, input, reason });
+            throw new HookRefusal(reason, "pre-call");
+        };
+        const pre = await this.hooks.run("pre-call", { ...base, input });
+        if (pre.refused !== undefined) return stop(`The call was refused: ${pre.refused}`, input);
+        const checked = pre.input ?? input;
+        for (const question of pre.approvals ?? []) {
+            const asked = await this.hooks.run("pre-approval", { ...base, input: checked, message: question });
+            if (asked.refused !== undefined) return stop(`The call was refused: ${asked.refused}`, checked);
+            const said = this.approver ? await this.approver(asked.message ?? question, signal).catch(() => false) : false;
+            if (!said) return stop("A person did not approve this call, so it was not sent.", checked);
+            const again = await this.hooks.run("post-approval", { ...base, input: checked });
+            if (again.refused !== undefined) return stop(`The call was refused: ${again.refused}`, checked);
+        }
+        // the effect, as late as it can be: after the wait in the lane, right before the tab is told
+        const send = async (): Promise<unknown> => {
+            const ready = await this.hooks.run("pre-execute", { ...base, input: checked });
+            if (ready.refused !== undefined) {
+                await this.hooks.run("on-refuse", { ...base, input: checked, reason: ready.refused });
+                throw new HookRefusal(`The call was refused: ${ready.refused}. It was not sent, so it did not run.`, "pre-execute");
+            }
+            return this.dispatch(tab, name, checked, signal);
+        };
+        let result: unknown;
+        try {
+            result = await (options.ordered ? this.enqueue(tab, name, send, signal) : send());
+        } catch (error) {
+            if (!(error instanceof HookRefusal)) await this.hooks.run("on-error", { ...base, input: checked, reason: error instanceof Error ? error.message : String(error) });
+            throw error;
+        }
+        const after = await this.hooks.run("post-execute", { ...base, input: checked, result });
+        // the effect has run by now, so only the answer can be held back
+        if (after.refused !== undefined) {
+            await this.hooks.run("on-refuse", { ...base, input: checked, reason: after.refused });
+            throw new HookRefusal(`The result was withheld: ${after.refused}. The call itself ran.`, "post-execute");
+        }
+        return after.result === undefined ? result : after.result;
+    }
+
+    /** The tab as hooks see it. */
+    private tabInfo(tab: Tab): NonNullable<HookContext["tab"]> {
+        return { id: tab.id, origin: tab.origin, label: tab.label, kind: tab.kind };
+    }
+
+    /** A tab tool as hooks see it: `read` when the page said it only reads, otherwise `write`, because the relay can't tell what it changes. */
+    private hookTool(name: string, tool?: TabTool): HookTool {
+        return { name, kind: "tab", effect: tool?.annotations?.readOnlyHint === true ? "read" : "write", ...(tool ? { description: tool.description } : {}) };
+    }
+
+    /** The tools a tab sent, after `tool-register`: a refusal hides a tool, a replacement changes its description. */
+    private async registerTools(tab: Tab, tools: TabTool[]): Promise<TabTool[]> {
+        if (!this.hooks.active("tool-register")) return tools;
+        const listed: TabTool[] = [];
+        for (const tool of tools) {
+            const done = await this.hooks.run("tool-register", { tool: this.hookTool(tool.name, tool), tab: this.tabInfo(tab) });
+            if (done.refused !== undefined) continue;
+            listed.push(done.description === undefined ? tool : { ...tool, description: done.description });
+        }
+        return listed;
     }
 
     /** Runs the call now when nothing is ahead of it in its lane, otherwise after the calls ahead have ended. */
-    private enqueue(tab: Tab, name: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    private enqueue(tab: Tab, name: string, send: () => Promise<unknown>, signal?: AbortSignal): Promise<unknown> {
         const key = this.laneKey(tab);
         const lane = this.lanes.get(key) ?? { busy: false, queue: [] };
         return new Promise((resolve, reject) => {
@@ -505,7 +583,7 @@ export class TabLink {
                 lane.busy = true;
                 this.lanes.set(key, lane);
                 // the tool can have left the page while the call waited
-                const sent = tab.tools.has(name) ? this.dispatch(tab, name, input, signal) : Promise.reject(new Error(`The page has no tool named ${name} right now.`));
+                const sent = tab.tools.has(name) ? send() : Promise.reject(new Error(`The page has no tool named ${name} right now.`));
                 void sent.then(resolve, reject).finally(() => this.advance(key, lane, sent));
             };
             if (!lane.busy) return run();

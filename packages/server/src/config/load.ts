@@ -6,6 +6,7 @@ import { access, realpath } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
+import { HOOK_STAGES } from "@webmcp-gate/hooks";
 import { TAB_NAME } from "@webmcp-gate/protocol";
 import { DEFAULTS } from "./defaults.ts";
 import { parseOrigin } from "./origins.ts";
@@ -39,6 +40,23 @@ const origin = z.string().transform((value, ctx) => {
 });
 const positive = z.number().int().positive();
 
+const hookStage = z.enum(HOOK_STAGES);
+const hookMatch = z.object({
+    tool: z.union([z.string(), z.array(z.string())]).optional(),
+    effect: z.array(z.enum(["read", "write", "delete", "deploy"])).optional(),
+    kind: z.array(z.string()).optional(),
+    brand: z.array(z.number()).optional(),
+}).strict();
+const hookRule = z.object({
+    name: z.string().min(1).max(60),
+    stage: z.union([hookStage, z.array(hookStage).min(1)]),
+    match: hookMatch.optional(),
+    action: z.enum(["refuse", "audit", "hide"]),
+    reason: z.string().max(300).optional(),
+    priority: z.number().optional(),
+    enabled: z.boolean().optional(),
+}).strict();
+
 // strict() so a typo in a key is an error instead of a silently ignored setting
 const schema = z.object({
     name: z.string().regex(/^[A-Za-z0-9_-]{1,30}$/, "1-30 letters, digits, - or _").optional(),
@@ -56,6 +74,8 @@ const schema = z.object({
         a2ui: z.union([z.boolean(), z.object({}).strict()]).optional(),
     }).strict().optional(),
     tools: z.custom<NonNullable<Config["tools"]>>((value) => typeof value === "function", "must be a function").optional(),
+    hooks: z.object({ rules: z.array(hookRule).max(200).optional(), disable: z.array(z.string()).max(200).optional() }).strict().optional(),
+    registerHooks: z.custom<NonNullable<Config["registerHooks"]>>((value) => typeof value === "function", "must be a function").optional(),
 }).strict();
 
 const describe = (error: z.ZodError) => error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ");

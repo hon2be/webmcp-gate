@@ -2802,11 +2802,11 @@ var require_validate = __commonJS({
         jsonPointer = $data;
         data = names_1.default.rootData;
       } else {
-        const matches = RELATIVE_JSON_POINTER.exec($data);
-        if (!matches)
+        const matches2 = RELATIVE_JSON_POINTER.exec($data);
+        if (!matches2)
           throw new Error(`Invalid JSON-pointer: ${$data}`);
-        const up = +matches[1];
-        jsonPointer = matches[2];
+        const up = +matches2[1];
+        jsonPointer = matches2[2];
         if (jsonPointer === "#") {
           if (up >= dataLevel)
             throw new Error(errorMsg("property/index", up));
@@ -3725,11 +3725,11 @@ var require_schemes = __commonJS({
         urnComponent.error = "URN can not be parsed";
         return urnComponent;
       }
-      const matches = urnComponent.path.match(URN_REG);
-      if (matches && matches[0] === urnComponent.path) {
+      const matches2 = urnComponent.path.match(URN_REG);
+      if (matches2 && matches2[0] === urnComponent.path) {
         const scheme = options.scheme || urnComponent.scheme || "urn";
-        urnComponent.nid = matches[1].toLowerCase();
-        urnComponent.nss = matches[2];
+        urnComponent.nid = matches2[1].toLowerCase();
+        urnComponent.nss = matches2[2];
         const urnScheme = `${scheme}:${options.nid || urnComponent.nid}`;
         const schemeHandler = getSchemeHandler(urnScheme);
         urnComponent.path = void 0;
@@ -4050,8 +4050,8 @@ var require_fast_uri = __commonJS({
     var URI_PARSE = /^(?:([^#/:?]+):)?(?:\/\/((?:([^#/?@]*)@)?(\[[^#/?\]]+\]|[^#/:?]*)(?::(\d*))?))?([^#?]*)(?:\?([^#]*))?(?:#((?:.|[\n\r])*))?/u;
     var AUTHORITY_PREFIX = /^(?:[^#/:?]+:)?\/\/([^/?#]*)/;
     var AUTHORITY_INTRODUCER_REGION = /^(?:[^#/:?]+:)?([/\\\t\n\r]*)/;
-    function getParseError(parsed, matches) {
-      if (matches[2] !== void 0 && parsed.path && parsed.path[0] !== "/") {
+    function getParseError(parsed, matches2) {
+      if (matches2[2] !== void 0 && parsed.path && parsed.path[0] !== "/") {
         return 'URI path must start with "/" when authority is present.';
       }
       if (typeof parsed.port === "number" && (parsed.port < 0 || parsed.port > 65535)) {
@@ -4073,9 +4073,9 @@ var require_fast_uri = __commonJS({
     function isIPLiteral(host) {
       return host[0] === "[" && host[host.length - 1] === "]";
     }
-    function hasMalformedComponentPercentEncoding(matches) {
-      const host = matches[4];
-      return hasMalformedPercentEncoding(matches[3]) || host !== void 0 && !isIPLiteral(host) && hasMalformedPercentEncoding(host) || hasMalformedPercentEncoding(matches[6]) || hasMalformedPercentEncoding(matches[7]) || hasMalformedPercentEncoding(matches[8]);
+    function hasMalformedComponentPercentEncoding(matches2) {
+      const host = matches2[4];
+      return hasMalformedPercentEncoding(matches2[3]) || host !== void 0 && !isIPLiteral(host) && hasMalformedPercentEncoding(host) || hasMalformedPercentEncoding(matches2[6]) || hasMalformedPercentEncoding(matches2[7]) || hasMalformedPercentEncoding(matches2[8]);
     }
     function canonicalizeHost(parsed, options, schemeHandler, isIP) {
       if (hasForbiddenDomainHost(parsed, options, schemeHandler, isIP)) {
@@ -4150,15 +4150,15 @@ var require_fast_uri = __commonJS({
           }
         }
       }
-      const matches = uri.match(URI_PARSE);
-      if (matches) {
-        parsed.scheme = matches[1];
-        parsed.userinfo = matches[3];
-        parsed.host = matches[4];
-        parsed.port = parseInt(matches[5], 10);
-        parsed.path = matches[6] || "";
-        parsed.query = matches[7];
-        parsed.fragment = matches[8];
+      const matches2 = uri.match(URI_PARSE);
+      if (matches2) {
+        parsed.scheme = matches2[1];
+        parsed.userinfo = matches2[3];
+        parsed.host = matches2[4];
+        parsed.port = parseInt(matches2[5], 10);
+        parsed.path = matches2[6] || "";
+        parsed.query = matches2[7];
+        parsed.fragment = matches2[8];
         if (parsed.scheme !== void 0) {
           if (VALID_SCHEME.test(parsed.scheme)) {
             parsed.scheme = parsed.scheme.toLowerCase();
@@ -4167,14 +4167,14 @@ var require_fast_uri = __commonJS({
             malformedScheme = true;
           }
         }
-        malformedPercentEncoding = hasMalformedComponentPercentEncoding(matches);
+        malformedPercentEncoding = hasMalformedComponentPercentEncoding(matches2);
         if (malformedPercentEncoding) {
           parsed.error = parsed.error || "URI contains malformed percent-encoding.";
         }
         if (isNaN(parsed.port)) {
-          parsed.port = matches[5];
+          parsed.port = matches2[5];
         }
-        const parseError = getParseError(parsed, matches);
+        const parseError = getParseError(parsed, matches2);
         if (parseError !== void 0) {
           parsed.error = parsed.error || parseError;
           malformedAuthorityOrPort = true;
@@ -7024,12 +7024,12 @@ var require_formats = __commonJS({
     var DATE = /^(\d\d\d\d)-(\d\d)-(\d\d)$/;
     var DAYS = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     function date5(str) {
-      const matches = DATE.exec(str);
-      if (!matches)
+      const matches2 = DATE.exec(str);
+      if (!matches2)
         return false;
-      const year = +matches[1];
-      const month = +matches[2];
-      const day = +matches[3];
+      const year = +matches2[1];
+      const month = +matches2[2];
+      const day = +matches2[3];
       return month >= 1 && month <= 12 && day >= 1 && day <= (month === 2 && isLeapYear(year) ? 29 : DAYS[month]);
     }
     function compareDate(d1, d2) {
@@ -7044,16 +7044,16 @@ var require_formats = __commonJS({
     var TIME = /^(\d\d):(\d\d):(\d\d(?:\.\d+)?)(z|([+-])(\d\d)(?::?(\d\d))?)?$/i;
     function getTime(strictTimeZone) {
       return function time3(str) {
-        const matches = TIME.exec(str);
-        if (!matches)
+        const matches2 = TIME.exec(str);
+        if (!matches2)
           return false;
-        const hr = +matches[1];
-        const min = +matches[2];
-        const sec = +matches[3];
-        const tz = matches[4];
-        const tzSign = matches[5] === "-" ? -1 : 1;
-        const tzH = +(matches[6] || 0);
-        const tzM = +(matches[7] || 0);
+        const hr = +matches2[1];
+        const min = +matches2[2];
+        const sec = +matches2[3];
+        const tz = matches2[4];
+        const tzSign = matches2[5] === "-" ? -1 : 1;
+        const tzH = +(matches2[6] || 0);
+        const tzM = +(matches2[7] || 0);
         if (tzH > 23 || tzM > 59 || strictTimeZone && !tz)
           return false;
         if (hr <= 23 && min <= 59 && sec < 60)
@@ -15754,16 +15754,16 @@ var $ZodUnion = /* @__PURE__ */ $constructor("$ZodUnion", (inst, def) => {
   };
 });
 function handleExclusiveUnionResults(results, final, inst, ctx) {
-  const matches = [];
+  const matches2 = [];
   for (let i = 0; i < results.length; i++) {
     if (results[i].issues.length === 0)
-      matches.push(i);
+      matches2.push(i);
   }
-  if (matches.length === 1) {
-    final.value = results[matches[0]].value;
+  if (matches2.length === 1) {
+    final.value = results[matches2[0]].value;
     return final;
   }
-  if (matches.length === 0) {
+  if (matches2.length === 0) {
     final.issues.push({
       code: "invalid_union",
       input: final.value,
@@ -15777,7 +15777,7 @@ function handleExclusiveUnionResults(results, final, inst, ctx) {
       inst,
       errors: [],
       inclusive: false,
-      matches
+      matches: matches2
     });
   }
   return final;
@@ -30986,20 +30986,20 @@ function checkArrayGuards(arraySchema, guards) {
     if (guards.containsSchema) {
       const minContains = guards.minContains ?? 1;
       const ceiling = guards.maxContains !== void 0 ? guards.maxContains + 1 : Number.POSITIVE_INFINITY;
-      let matches = 0;
+      let matches2 = 0;
       for (const item of items) {
-        if (guards.containsSchema.safeParse(item).success && ++matches >= ceiling)
+        if (guards.containsSchema.safeParse(item).success && ++matches2 >= ceiling)
           break;
       }
-      if (matches < minContains) {
+      if (matches2 < minContains) {
         payload.issues.push({
           code: "custom",
-          message: `Array must contain at least ${minContains} matching ${plural(minContains)}; found ${matches}`,
+          message: `Array must contain at least ${minContains} matching ${plural(minContains)}; found ${matches2}`,
           input: items,
           continue: true
         });
       }
-      if (guards.maxContains !== void 0 && matches > guards.maxContains) {
+      if (guards.maxContains !== void 0 && matches2 > guards.maxContains) {
         payload.issues.push({
           code: "custom",
           message: `Array must contain at most ${guards.maxContains} matching ${plural(guards.maxContains)}`,
@@ -33329,6 +33329,601 @@ import { access, realpath as realpath3 } from "node:fs/promises";
 import { dirname as dirname2, join as join3, resolve, sep as sep2 } from "node:path";
 import { pathToFileURL } from "node:url";
 
+// ../hooks/src/types.ts
+var HOOK_STAGES = [
+  "session-start",
+  // a tab connected, before its tools are listed (observe)
+  "tool-register",
+  // a tool is about to be shown: hide it or change its description
+  "pre-call",
+  //      the call just arrived: check, refuse, change the input, ask a person
+  "pre-approval",
+  //  right before a person is asked: add words, or refuse for them
+  "post-approval",
+  // right after a person said yes: check again
+  "pre-execute",
+  //   after every guard, right before the effect: the last refusal
+  "post-execute",
+  //  right after the effect: clean the result
+  "on-refuse",
+  //     a hook refused the call (observe)
+  "on-error",
+  //      something threw (observe)
+  "on-handover",
+  //   an app handed a delete or deploy to a person (observe, apps only)
+  "session-end"
+  //   the tab left (observe)
+];
+var OBSERVE_STAGES = ["session-start", "on-refuse", "on-error", "on-handover", "session-end"];
+var proceed = () => ({ action: "continue" });
+var refuse = (reason) => ({ action: "refuse", reason });
+var approve = (message2) => ({ action: "approve", message: message2 });
+var replace = (patch) => ({ action: "replace", ...patch });
+
+// ../hooks/src/runtime.ts
+var DEFAULT_PRIORITY = 100;
+var MASK_ALL = "[masked]";
+var DEFAULT_MESSAGES = {
+  nameRequired: "A hook needs a name.",
+  duplicate: (name) => `A hook named ${name} already exists.`,
+  unknownStage: (name) => `Unknown stage in hook ${name}.`,
+  coreOnly: (name) => `last and failure are for core hooks only: ${name}`,
+  coreCannotSwitch: "A core hook can't be switched off.",
+  coreCannotDisable: "A core hook can't be switched off.",
+  coreDisableAttempt: "Refused an attempt to switch it off by config.",
+  noSuchHook: "No such hook.",
+  duplicateRule: "A rule with the same name exists.",
+  approveOnlyPreCall: "Asking for approval works in pre-call only.",
+  cannotChangeHere: "This stage can't change that value.",
+  timedOut: (ms) => `Timed out (${ms}ms).`,
+  coreFailed: (name) => `Refused because the policy hook ${name} failed.`,
+  ruleRefused: (rule) => `Refused by the config rule ${rule}.`,
+  ruleNoName: "The rule has no name.",
+  ruleBadStage: "Unknown stage.",
+  ruleHideStage: "hide works in tool-register only.",
+  ruleRefuseStage: "refuse works in the stages before the effect only.",
+  approvalAsked: "Asked a person for approval."
+};
+var timers = globalThis;
+function globMatch(pattern, name) {
+  if (!pattern.includes("*")) return pattern === name;
+  const source = pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+  return new RegExp(`^${source}$`).test(name);
+}
+function matches(match, context) {
+  if (!match) return true;
+  const tool = context.tool;
+  if (match.tool !== void 0) {
+    const patterns = [].concat(match.tool);
+    if (!tool || !patterns.some((pattern) => globMatch(pattern, tool.name))) return false;
+  }
+  if (match.effect && (!tool?.effect || !match.effect.includes(tool.effect))) return false;
+  if (match.kind && (!tool || !match.kind.includes(tool.kind))) return false;
+  if (match.brand && (context.brandId === void 0 || !match.brand.includes(context.brandId))) return false;
+  return true;
+}
+async function withTimeout(work, ms) {
+  let timer;
+  const limit = new Promise((resolve5) => {
+    timer = timers.setTimeout(() => resolve5("timeout"), ms);
+  });
+  try {
+    const settled = await Promise.race([Promise.resolve(work), limit]);
+    if (settled === "timeout") return { ok: false, timeout: true };
+    return { ok: true, value: settled };
+  } catch (error62) {
+    return { ok: false, timeout: false, error: error62 };
+  } finally {
+    if (timer !== void 0) timers.clearTimeout(timer);
+  }
+}
+function createHookRuntime(options) {
+  const now = options.now ?? Date.now;
+  const text2 = { ...DEFAULT_MESSAGES, ...options.messages };
+  const maskedValue = options.maskedValue ?? MASK_ALL;
+  const mask = (value) => {
+    try {
+      return options.mask(value);
+    } catch {
+      return maskedValue;
+    }
+  };
+  const timeoutMs = options.timeoutMs ?? 2e3;
+  const logSize = options.logSize ?? 200;
+  const entries = /* @__PURE__ */ new Map();
+  const log2 = [];
+  let seq = 0;
+  let order = 0;
+  let configNames = /* @__PURE__ */ new Set();
+  const record2 = (entry) => {
+    const reason = entry.reason === void 0 ? void 0 : String(mask(entry.reason));
+    log2.push({ seq: ++seq, at: now(), ...entry, ...reason === void 0 ? {} : { reason } });
+    if (log2.length > logSize) log2.splice(0, log2.length - logSize);
+  };
+  const stagesOf = (hook) => [].concat(hook.stage);
+  const add = (hook, core, fromConfig) => {
+    if (!hook.name) throw new Error(text2.nameRequired);
+    if (entries.has(hook.name)) throw new Error(text2.duplicate(hook.name));
+    const stages = stagesOf(hook);
+    if (!stages.length || stages.some((stage) => !HOOK_STAGES.includes(stage))) throw new Error(text2.unknownStage(hook.name));
+    if (!core && (hook.last || hook.failure)) throw new Error(text2.coreOnly(hook.name));
+    entries.set(hook.name, { hook, core, fromConfig, order: ++order, enabled: true, calls: 0, errors: 0 });
+  };
+  const pick2 = (stage, context) => {
+    const live = [...entries.values()].filter((entry) => entry.enabled && stagesOf(entry.hook).includes(stage) && matches(entry.hook.match, context));
+    const byOrder = (a, b) => (a.hook.priority ?? DEFAULT_PRIORITY) - (b.hook.priority ?? DEFAULT_PRIORITY) || a.order - b.order;
+    return [...live.filter((entry) => !entry.hook.last).sort(byOrder), ...live.filter((entry) => entry.hook.last).sort(byOrder)];
+  };
+  const runner = {
+    /** Adds a user hook. The function it returns takes it off again. */
+    register(hook) {
+      add(hook, false, false);
+      return () => {
+        const entry = entries.get(hook.name);
+        if (entry && !entry.core && !entry.fromConfig) entries.delete(hook.name);
+      };
+    },
+    /** Adds a core policy hook. There is no way to switch it off or take it away, and nothing is returned to try. */
+    registerCore(hook) {
+      add(hook, true, false);
+    },
+    /** Switches a user hook off or on. A core hook refuses. */
+    setEnabled(name, enabled) {
+      const entry = entries.get(name);
+      if (!entry) return false;
+      if (entry.core) {
+        record2({ stage: stagesOf(entry.hook)[0], hook: name, core: true, outcome: "ignored", reason: text2.coreCannotSwitch });
+        return false;
+      }
+      entry.enabled = enabled;
+      return true;
+    },
+    /** Applies a declarative config. Hooks made by the earlier config are removed first, then built again. */
+    applyConfig(config2) {
+      const report = { applied: [], denied: [] };
+      for (const name of configNames) entries.delete(name);
+      configNames = /* @__PURE__ */ new Set();
+      for (const entry of entries.values()) if (!entry.core) entry.enabled = true;
+      for (const rule of config2.rules ?? []) {
+        const problem = ruleProblem(rule, text2);
+        if (problem) {
+          report.denied.push({ name: rule.name, why: problem });
+          continue;
+        }
+        if (rule.enabled === false) continue;
+        const name = `config:${rule.name}`;
+        if (entries.has(name)) {
+          report.denied.push({ name: rule.name, why: text2.duplicateRule });
+          continue;
+        }
+        add(compileRule(rule, name, text2), false, true);
+        configNames.add(name);
+        report.applied.push(rule.name);
+      }
+      for (const name of config2.disable ?? []) {
+        const entry = entries.get(name);
+        if (!entry) {
+          report.denied.push({ name, why: text2.noSuchHook });
+          continue;
+        }
+        if (entry.core) {
+          report.denied.push({ name, why: text2.coreCannotDisable });
+          record2({ stage: stagesOf(entry.hook)[0], hook: name, core: true, outcome: "ignored", reason: text2.coreDisableAttempt });
+          continue;
+        }
+        entry.enabled = false;
+        report.applied.push(`disable:${name}`);
+      }
+      return report;
+    },
+    /** Is any hook switched on for this stage? A host can skip building a context nobody will read. */
+    active(stage) {
+      for (const entry of entries.values()) if (entry.enabled && stagesOf(entry.hook).includes(stage)) return true;
+      return false;
+    },
+    /** Runs one stage. A refusal stops it there. */
+    async run(stage, base = {}) {
+      const observe = OBSERVE_STAGES.includes(stage);
+      let context = { ...base, stage, at: now() };
+      const out2 = {};
+      for (const entry of pick2(stage, context)) {
+        const { hook, core } = entry;
+        entry.calls += 1;
+        const done = await withTimeout(Promise.resolve().then(() => hook.when && !hook.when(context) ? void 0 : hook.run(context)), timeoutMs);
+        if (!done.ok) {
+          entry.errors += 1;
+          const reason = done.timeout ? text2.timedOut(timeoutMs) : done.error instanceof Error ? done.error.message : String(done.error);
+          record2({ stage, tool: context.tool?.name, hook: hook.name, core, outcome: done.timeout ? "timeout" : "error", reason });
+          if (core && !observe) {
+            const fallback2 = hook.failure ? hook.failure(context) : { action: "refuse", reason: text2.coreFailed(hook.name) };
+            context = applyOutcome(stage, fallback2, context, out2, hook.name, core, record2, text2).context;
+            if (out2.refused !== void 0) return out2;
+          }
+          if (!observe) void runner.run("on-error", { tool: context.tool, tab: context.tab, reason: `${hook.name}: ${reason}` }).catch(() => void 0);
+          continue;
+        }
+        if (observe) {
+          record2({ stage, tool: context.tool?.name, hook: hook.name, core, outcome: "continue" });
+          continue;
+        }
+        const outcome = done.value ?? { action: "continue" };
+        context = applyOutcome(stage, outcome, context, out2, hook.name, core, record2, text2).context;
+        if (out2.refused !== void 0) return out2;
+      }
+      return out2;
+    },
+    /** The read-only status, values masked. */
+    status() {
+      const hooks = [...entries.values()].sort((a, b) => a.order - b.order).map((entry) => ({
+        name: entry.hook.name,
+        stages: stagesOf(entry.hook),
+        core: entry.core,
+        source: entry.core ? "core" : entry.fromConfig ? "config" : "code",
+        enabled: entry.enabled,
+        priority: entry.hook.priority ?? DEFAULT_PRIORITY,
+        calls: entry.calls,
+        errors: entry.errors
+      }));
+      const masked = mask({ stages: HOOK_STAGES, hooks, recent: [...log2] });
+      return typeof masked === "object" && masked !== null ? masked : { stages: HOOK_STAGES, hooks: [], recent: [] };
+    },
+    /** The mask this runtime uses, so a host masks its own outputs the same way. */
+    mask
+  };
+  return runner;
+}
+function applyOutcome(stage, outcome, context, out2, hook, core, record2, text2) {
+  const tool = context.tool?.name;
+  if (outcome.action === "refuse") {
+    out2.refused = outcome.reason;
+    record2({ stage, tool, hook, core, outcome: "refuse", reason: outcome.reason });
+    return { context };
+  }
+  if (outcome.action === "approve") {
+    if (stage !== "pre-call") {
+      record2({ stage, tool, hook, core, outcome: "ignored", reason: text2.approveOnlyPreCall });
+      return { context };
+    }
+    out2.approvals = [...out2.approvals ?? [], outcome.message];
+    record2({ stage, tool, hook, core, outcome: "continue", reason: text2.approvalAsked });
+    return { context };
+  }
+  if (outcome.action === "continue") {
+    record2({ stage, tool, hook, core, outcome: "continue" });
+    return { context };
+  }
+  const next = { ...context };
+  let used = false;
+  if (outcome.input !== void 0 && stage === "pre-call") {
+    out2.input = outcome.input;
+    next.input = outcome.input;
+    used = true;
+  }
+  if (outcome.result !== void 0 && stage === "post-execute") {
+    out2.result = outcome.result;
+    next.result = outcome.result;
+    used = true;
+  }
+  if (outcome.message !== void 0 && stage === "pre-approval") {
+    out2.message = outcome.message;
+    next.message = outcome.message;
+    used = true;
+  }
+  if (outcome.description !== void 0 && stage === "tool-register") {
+    out2.description = outcome.description;
+    next.tool = { ...context.tool, description: outcome.description };
+    used = true;
+  }
+  record2({ stage, tool, hook, core, outcome: used ? "replace" : "ignored", ...used ? {} : { reason: text2.cannotChangeHere } });
+  return { context: next };
+}
+function ruleProblem(rule, text2) {
+  const stages = [].concat(rule.stage);
+  if (!rule.name) return text2.ruleNoName;
+  if (!stages.length || stages.some((stage) => !HOOK_STAGES.includes(stage))) return text2.ruleBadStage;
+  if (rule.action === "hide" && stages.some((stage) => stage !== "tool-register")) return text2.ruleHideStage;
+  if (rule.action === "refuse" && stages.some((stage) => OBSERVE_STAGES.includes(stage) || stage === "post-execute")) return text2.ruleRefuseStage;
+  return null;
+}
+function compileRule(rule, name, text2) {
+  const reason = rule.reason ?? text2.ruleRefused(rule.name);
+  return {
+    name,
+    stage: rule.stage,
+    ...rule.match ? { match: rule.match } : {},
+    priority: rule.priority ?? DEFAULT_PRIORITY,
+    // `hide` refuses the listing in tool-register: a refusal there hides the tool
+    run: () => rule.action === "audit" ? void 0 : { action: "refuse", reason }
+  };
+}
+
+// ../hooks/src/run.ts
+var HookRefusal = class extends Error {
+  constructor(reason, stage) {
+    super(reason);
+    this.reason = reason;
+    this.stage = stage;
+    this.name = "HookRefusal";
+  }
+  reason;
+  stage;
+};
+
+// ../hooks/src/mask.ts
+var BASE_KEYWORDS = ["token", "jwt", "authorization", "secret", "pass(?:word|wd)?", "pwd", "api[_-]?key", "credential", "session[_-]?id", "jsessionid"];
+var BASE_SECRET_KEY = "(pass(word|wd)?|pwd|token|secret|jwt|authorization|cookie|api[_-]?key|credential|bearer|session[_-]?id|jsessionid)";
+var escapeWord = (word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+var isKeyChar = (char) => char !== void 0 && /[A-Za-z0-9_-]/.test(char);
+var isBlank = (char) => char === " " || char === "	";
+function createMasker(options = {}) {
+  const MASK2 = options.mask ?? "[masked]";
+  const maxText = options.maxText ?? 4e3;
+  const maxItems = options.maxItems ?? 200;
+  const maxDepth = options.maxDepth ?? 12;
+  const hardLimit = options.hardLimit ?? 5e4;
+  const extra = (options.extraKeywords ?? []).map(escapeWord);
+  const KEYWORD = `(?:${[...BASE_KEYWORDS, ...extra].join("|")})`;
+  const SECRET_KEY2 = new RegExp(extra.length ? `(${[BASE_SECRET_KEY.slice(1, -1), ...extra].join("|")})` : BASE_SECRET_KEY, "i");
+  const hasKeyword = new RegExp(KEYWORD, "i");
+  const keywordGlobal = new RegExp(KEYWORD, "gi");
+  const extraPatterns = options.extraPatterns ?? [];
+  const jsonValueEnd = (text2, from) => {
+    if (text2[from] === '"') {
+      let i2 = from + 1;
+      while (i2 < text2.length) {
+        if (text2[i2] === "\\") i2 += 2;
+        else if (text2[i2] === '"') return { end: i2 + 1, open: false };
+        else i2 += 1;
+      }
+      return { end: text2.length, open: true };
+    }
+    let i = from;
+    while (i < text2.length && !/[,}\]\s]/.test(text2[i])) i += 1;
+    return { end: i, open: false };
+  };
+  const maskJson = (text2) => {
+    const strings = /"(?:[^"\\]|\\.)*"/g;
+    let out2 = "";
+    let last = 0;
+    let open3 = false;
+    let match;
+    while (match = strings.exec(text2)) {
+      const end = match.index + match[0].length;
+      if (!hasKeyword.test(match[0])) continue;
+      let i = end;
+      while (i < text2.length && /\s/.test(text2[i])) i += 1;
+      let isKey = text2[i] === ":";
+      if (!isKey && text2[i] === ",") {
+        let before = match.index - 1;
+        while (before >= 0 && /\s/.test(text2[before])) before -= 1;
+        isKey = text2[before] === "[";
+      }
+      if (!isKey) continue;
+      i += 1;
+      while (i < text2.length && /\s/.test(text2[i])) i += 1;
+      const value = jsonValueEnd(text2, i);
+      out2 += `${text2.slice(last, i)}"${MASK2}"`;
+      last = value.end;
+      open3 = value.open;
+      strings.lastIndex = value.end;
+    }
+    return { text: out2 + text2.slice(last), open: open3 };
+  };
+  const maskPairs = (text2) => {
+    let open3 = false;
+    const word = new RegExp(KEYWORD, "gi");
+    let out2 = "";
+    let last = 0;
+    let match;
+    while (match = word.exec(text2)) {
+      let i = match.index + match[0].length;
+      while (isKeyChar(text2[i])) i += 1;
+      let j = i;
+      while (isBlank(text2[j])) j += 1;
+      const here = text2[j];
+      const encoded = /^%3[DA]/i.test(text2.slice(i, i + 3));
+      let start;
+      let stop;
+      if (here === "=") {
+        start = j + 1;
+        while (isBlank(text2[start])) start += 1;
+        stop = /[&\s"';,#]/;
+      } else if (here === ":" && isBlank(text2[j + 1])) {
+        start = j + 1;
+        while (isBlank(text2[start])) start += 1;
+        stop = /[\s"',;]/;
+      } else if (encoded) {
+        start = i + 3;
+        stop = /[&\s"';,#]/;
+      } else {
+        word.lastIndex = i;
+        continue;
+      }
+      let end = start;
+      const quote = !encoded && (text2[start] === '"' || text2[start] === "'") ? text2[start] : "";
+      if (quote) {
+        start += 1;
+        end = start;
+        while (end < text2.length && !(text2[end] === quote && text2[end - 1] !== "\\")) end += 1;
+        if (end >= text2.length) open3 = true;
+      } else {
+        const limit = encoded ? Math.min(text2.length, start + 2e3) : text2.length;
+        while (end < limit && !stop.test(text2[end])) {
+          if (encoded && /^%(26|23|3B|2C)/i.test(text2.slice(end, end + 3))) break;
+          end += 1;
+        }
+      }
+      out2 += `${text2.slice(last, start)}${MASK2}`;
+      last = end;
+      word.lastIndex = end;
+    }
+    return { text: out2 + text2.slice(last), open: open3 };
+  };
+  const maskOnce = (text2) => {
+    let next = text2.replace(/eyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]*/g, MASK2).replace(/(Bearer\s+)[^\s"',;]+/gi, `$1${MASK2}`).replace(/(authorization\s*:\s*(?:basic|digest|token)?\s*)[^\r\n"',;]+/gi, `$1${MASK2}`).replace(/((?:set-)?cookie\s*:\s*)[^\r\n]*/gi, `$1${MASK2}`);
+    for (const [pattern, replacement] of extraPatterns) next = next.replace(pattern, replacement);
+    const json2 = maskJson(next);
+    const pairs = maskPairs(json2.text);
+    return { text: pairs.text, open: json2.open || pairs.open };
+  };
+  const decodeRuns = (text2) => {
+    let broken = false;
+    const next = text2.replace(/(?:%[0-9a-f]{2}){1,500}/gi, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        broken = true;
+        return run;
+      }
+    });
+    return { text: next, broken };
+  };
+  const decodeAll = (text2) => {
+    let current = text2;
+    let broken = false;
+    for (let pass = 0; pass < 4; pass += 1) {
+      if (!/%[0-9a-f]{2}/i.test(current)) break;
+      const step = decodeRuns(current);
+      broken ||= step.broken;
+      if (step.text === current) break;
+      current = step.text;
+    }
+    return { text: current, broken };
+  };
+  const maskWhole = (text2) => {
+    const direct = maskOnce(text2);
+    if (!/%[0-9a-f]{2}/i.test(text2)) return direct;
+    const decoded = decodeAll(text2);
+    if (decoded.broken && (hasKeyword.test(text2) || hasKeyword.test(decoded.text))) return { text: MASK2, open: false };
+    const masked = maskOnce(decoded.text);
+    return masked.text !== decoded.text ? masked : direct;
+  };
+  const stringOpenAt = (text2, from, to, open3) => {
+    let inside = open3;
+    for (let i = from; i < to; i += 1) {
+      const ch = text2[i];
+      if (inside && ch === "\\") i += 1;
+      else if (ch === '"') inside = !inside;
+    }
+    return inside;
+  };
+  const windowEnd = (text2, from, open3) => {
+    const hard = from + hardLimit;
+    if (hard >= text2.length) return text2.length;
+    const low = Math.max(from + 1, hard - 2e3);
+    let inside = stringOpenAt(text2, from, low - 1, open3);
+    let end = hard;
+    let found = false;
+    for (let i = low - 1; i < hard; i += 1) {
+      const ch = text2[i];
+      if (inside && ch === "\\") {
+        i += 1;
+        continue;
+      }
+      if (ch === '"') inside = !inside;
+      if (!inside && /[\s",]/.test(ch)) {
+        end = i + 1;
+        found = true;
+      }
+    }
+    if (!found) end = hard;
+    const start = Math.max(from, end - 2e3);
+    let last = -1;
+    for (const hit of text2.slice(start, end).matchAll(keywordGlobal)) last = hit.index ?? last;
+    return last >= 0 && start + last > from ? start + last : end;
+  };
+  const maskText2 = (input3) => {
+    if (input3.length <= hardLimit) return maskWhole(input3).text;
+    const pieces = [];
+    let from = 0;
+    let carry = false;
+    let forced = false;
+    let inString = false;
+    while (from < input3.length) {
+      const to = windowEnd(input3, from, inString);
+      let piece = input3.slice(from, to);
+      if (carry) {
+        const close = /(?<!\\)"/.exec(piece);
+        piece = close ? MASK2 + piece.slice(close.index) : MASK2;
+      }
+      if (forced) {
+        const previous = pieces[pieces.length - 1] ?? "";
+        const join7 = previous.slice(-512) + piece.slice(0, 512);
+        if (hasKeyword.test(join7)) {
+          pieces[pieces.length - 1] = previous.slice(0, -512) + MASK2;
+          piece = MASK2 + piece.slice(512);
+        }
+      }
+      const resumed = inString && !carry;
+      const done = maskWhole(resumed ? `"${piece}` : piece);
+      pieces.push(resumed && done.text.startsWith('"') ? done.text.slice(1) : done.text);
+      carry = done.open;
+      forced = to - from >= hardLimit && !/[\s"']/.test(input3[to - 1] ?? "");
+      inString = stringOpenAt(input3, from, to, inString);
+      from = to;
+    }
+    return pieces.join("");
+  };
+  const maskAndClip2 = (text2) => {
+    const masked = maskText2(text2);
+    return masked.length > maxText ? `${masked.slice(0, maxText)}\u2026(${masked.length} chars, first ${maxText} kept)` : masked;
+  };
+  const maskValue2 = (value) => {
+    const seen = /* @__PURE__ */ new WeakSet();
+    const walk = (current, depth) => {
+      if (typeof current === "string") return maskAndClip2(current);
+      if (typeof current === "bigint") return current.toString();
+      if (typeof current === "function" || typeof current === "symbol") return void 0;
+      if (current === null || typeof current !== "object") return current;
+      const blob = globalThis.Blob;
+      if (blob && current instanceof blob) return { blob: true, type: current.type, size: current.size };
+      if (current instanceof Date) return Number.isNaN(current.getTime()) ? null : current.toISOString();
+      if (current instanceof Error) return { error: maskAndClip2(current.message) };
+      if (seen.has(current) || depth > maxDepth) return "[\u2026]";
+      seen.add(current);
+      let result;
+      if (current instanceof Map) {
+        result = walk(Object.fromEntries(current), depth);
+      } else if (current instanceof Set) {
+        result = walk([...current], depth);
+      } else if (Array.isArray(current)) {
+        const head = current.slice(0, maxItems).map((item) => walk(item, depth + 1));
+        result = current.length > maxItems ? [...head, `\u2026(${current.length} items, first ${maxItems} kept)`] : head;
+      } else {
+        result = Object.fromEntries(
+          Object.entries(current).map(([key, item]) => [maskAndClip2(key), SECRET_KEY2.test(key) ? MASK2 : walk(item, depth + 1)])
+        );
+      }
+      seen.delete(current);
+      return result;
+    };
+    return walk(value, 0);
+  };
+  return {
+    MASK: MASK2,
+    SECRET_KEY: SECRET_KEY2,
+    maskText: maskText2,
+    maskAndClip: maskAndClip2,
+    maskValue: maskValue2,
+    maskValueSafe(value) {
+      try {
+        return maskValue2(value);
+      } catch {
+        return MASK2;
+      }
+    },
+    maskTextSafe(text2) {
+      try {
+        return maskText2(text2);
+      } catch {
+        return MASK2;
+      }
+    }
+  };
+}
+var defaultMasker = createMasker();
+var { MASK, SECRET_KEY, maskText, maskAndClip, maskValue, maskValueSafe, maskTextSafe } = defaultMasker;
+
 // src/config/defaults.ts
 var DEFAULT_ORIGINS = ["http://localhost:3000", "http://localhost:5173"];
 var DEFAULT_INSTRUCTIONS = [
@@ -33354,6 +33949,8 @@ var DEFAULTS = {
   maxResultChars: 1e5,
   extras: {},
   tools: void 0,
+  hooks: void 0,
+  registerHooks: void 0,
   source: null,
   notice: null
 };
@@ -33491,6 +34088,22 @@ var origin = external_exports.string().transform((value, ctx) => {
   return parsed;
 });
 var positive = external_exports.number().int().positive();
+var hookStage = external_exports.enum(HOOK_STAGES);
+var hookMatch = external_exports.object({
+  tool: external_exports.union([external_exports.string(), external_exports.array(external_exports.string())]).optional(),
+  effect: external_exports.array(external_exports.enum(["read", "write", "delete", "deploy"])).optional(),
+  kind: external_exports.array(external_exports.string()).optional(),
+  brand: external_exports.array(external_exports.number()).optional()
+}).strict();
+var hookRule = external_exports.object({
+  name: external_exports.string().min(1).max(60),
+  stage: external_exports.union([hookStage, external_exports.array(hookStage).min(1)]),
+  match: hookMatch.optional(),
+  action: external_exports.enum(["refuse", "audit", "hide"]),
+  reason: external_exports.string().max(300).optional(),
+  priority: external_exports.number().optional(),
+  enabled: external_exports.boolean().optional()
+}).strict();
 var schema = external_exports.object({
   name: external_exports.string().regex(/^[A-Za-z0-9_-]{1,30}$/, "1-30 letters, digits, - or _").optional(),
   origins: external_exports.array(origin).min(1).optional(),
@@ -33506,7 +34119,9 @@ var schema = external_exports.object({
     attachFile: external_exports.object({ dir: external_exports.string().min(1).optional(), allowedTypes: external_exports.array(external_exports.string()).optional(), maxMb: external_exports.number().positive().optional() }).strict().optional(),
     a2ui: external_exports.union([external_exports.boolean(), external_exports.object({}).strict()]).optional()
   }).strict().optional(),
-  tools: external_exports.custom((value) => typeof value === "function", "must be a function").optional()
+  tools: external_exports.custom((value) => typeof value === "function", "must be a function").optional(),
+  hooks: external_exports.object({ rules: external_exports.array(hookRule).max(200).optional(), disable: external_exports.array(external_exports.string()).max(200).optional() }).strict().optional(),
+  registerHooks: external_exports.custom((value) => typeof value === "function", "must be a function").optional()
 }).strict();
 var describe3 = (error62) => error62.issues.map((issue2) => `${issue2.path.join(".") || "(root)"}: ${issue2.message}`).join("; ");
 var number4 = (value) => {
@@ -33621,6 +34236,62 @@ import { mkdir as mkdir3, open as open2, realpath as realpath5, stat as stat2 } 
 import { homedir as homedir3 } from "node:os";
 import { basename, dirname as dirname3, extname as extname2, relative as relative2, resolve as resolve3, sep as sep3 } from "node:path";
 
+// src/server/hooks.ts
+var MASKED = "[masked]";
+var CONNECTION_SHAPE = /wgate[sp]?1\.\d{2,5}\.[0-9A-Za-z-]{10,}(?:\.[a-f0-9]{16,})?/g;
+var gateMasker = createMasker({
+  mask: MASKED,
+  maxText: Infinity,
+  maxItems: Infinity,
+  maxDepth: 64,
+  extraPatterns: [[CONNECTION_SHAPE, MASKED]]
+});
+var helpers = {
+  refuse,
+  approve,
+  replace,
+  proceed,
+  mask: { text: (value) => gateMasker.maskTextSafe(value), value: (value) => gateMasker.maskValueSafe(value) }
+};
+var CORE_HOOKS = [
+  {
+    // a tab's answer, and what a custom tool gets back from `bridge.call`, never carries a secret out
+    name: "gate.mask-result",
+    stage: "post-execute",
+    last: true,
+    run: ({ result }) => result === void 0 ? void 0 : replace({ result: gateMasker.maskValueSafe(result) }),
+    failure: () => refuse("The result was withheld because it could not be checked for secrets.")
+  },
+  {
+    // the words a person reads before they say yes
+    name: "gate.mask-approval",
+    stage: "pre-approval",
+    last: true,
+    run: ({ message: message2 }) => message2 === void 0 ? void 0 : replace({ message: gateMasker.maskTextSafe(message2) }),
+    failure: () => refuse("The approval text could not be checked for secrets, so nobody was asked.")
+  }
+];
+function createCoreRuntime() {
+  const hooks = createHookRuntime({ mask: (value) => gateMasker.maskValueSafe(value), maskedValue: MASKED });
+  for (const hook of CORE_HOOKS) hooks.registerCore(hook);
+  return hooks;
+}
+async function configureRelayHooks(hooks, config2) {
+  const warnings = [];
+  if (config2.hooks) {
+    const report = hooks.applyConfig(config2.hooks);
+    for (const { name, why } of report.denied) warnings.push(`Config hook rule ${name} was not applied: ${why}`);
+  }
+  if (config2.registerHooks) {
+    try {
+      await config2.registerHooks({ register: hooks.register, status: hooks.status }, helpers);
+    } catch (error62) {
+      warnings.push(`Config registerHooks failed: ${gateMasker.maskTextSafe(error62 instanceof Error ? error62.message : String(error62))}`);
+    }
+  }
+  return warnings;
+}
+
 // src/server/helpers.ts
 var NOT_CONNECTED = "No tab is connected. Call status and give the user the connection string to paste into the page, or call copy_connection.";
 function pinTab(link, tab3) {
@@ -33637,16 +34308,19 @@ function findTool(link, name, tab3) {
   return tool;
 }
 function errorResult(message2) {
-  return { isError: true, content: [{ type: "text", text: message2 }] };
+  return { isError: true, content: [{ type: "text", text: gateMasker.maskTextSafe(message2) }] };
 }
-function textResult(value, maxChars) {
-  const json2 = JSON.stringify(value ?? null);
+function textResult(value, maxChars, keep = []) {
+  const kept = keep.length && value && typeof value === "object" ? Object.fromEntries(keep.filter((key) => key in value).map((key) => [key, value[key]])) : {};
+  const masked = gateMasker.maskValueSafe(value ?? null);
+  const safe = Object.keys(kept).length && masked && typeof masked === "object" ? { ...masked, ...kept } : masked;
+  const json2 = JSON.stringify(safe ?? null);
   const text2 = json2.length > maxChars ? `${json2.slice(0, maxChars)}\u2026(first ${maxChars} of ${json2.length} chars. Narrow the query and retry)` : json2;
-  return { isError: value?.ok === false, content: [{ type: "text", text: text2 }] };
+  return { isError: safe?.ok === false, content: [{ type: "text", text: text2 }] };
 }
-async function respond(maxChars, work) {
+async function respond(maxChars, work, keep = []) {
   try {
-    return textResult(await work(), maxChars);
+    return textResult(await work(), maxChars, keep);
   } catch (error62) {
     return errorResult(error62 instanceof Error ? error62.message : String(error62));
   }
@@ -42277,6 +42951,7 @@ async function copyToClipboard(text2, platform = process.platform) {
 var RESERVED_TOOL_NAMES = ["status", "copy_connection", "confirm_pairing", "sign_in_operator", "search", "describe", "read", "call", "ask", "attach_file", "a2ui_render", "a2ui_events"];
 var input2 = external_exports.record(external_exports.string(), external_exports.unknown()).optional().describe("Input as shown by describe");
 var tab = external_exports.string().optional().describe("Which connected tab: its id or label from status. Required when several are connected");
+var PAIRING_TOOL = { name: "confirm_pairing", kind: "relay", effect: "write" };
 var MAX_INPUT_DEPTH = 8;
 var TREE_INPUT_DEPTH = 32;
 var TOPIC = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}$/;
@@ -42304,11 +42979,14 @@ function registerMetaTools(server, link, config2) {
     { description: "Shows the connected tabs, and the pairing code (`connection`) that the user pastes into a page to connect it. Get a fresh code for each additional page. Show it to the user.", annotations: { readOnlyHint: true } },
     () => respond(max, async () => {
       const status = link.status();
+      const hooks = link.hooks.status();
       return {
         ...status,
+        // the hook list and its last few records, so a person can see what is in force and what it did
+        hooks: { ...hooks, recent: hooks.recent.slice(-20) },
         howToConnect: !status.listening ? "No free port, so the relay could not open. Close another session or change the port in the config." : status.tabs.length ? void 0 : HOW_TO_CONNECT
       };
-    })
+    }, ["connection"])
   );
   server.registerTool(
     "copy_connection",
@@ -42343,12 +43021,15 @@ function registerMetaTools(server, link, config2) {
           const peer = identity?.cli.status === "verified" ? `${identity.cli.product} (${identity.cli.publisher})` : "unverified";
           const account = identity?.account ? `${identity.account.issuer} subject ${identity.account.subject}` : "unverified";
           const details = identity ? ` Relay session: CLI ${peer}; account ${account}.` : "";
+          const asked = await link.hooks.run("pre-approval", { tool: PAIRING_TOOL, message: `Connect the browser tab at ${origin2} only if it shows ${confirmation}.${details}`, meta: { origin: origin2 } });
+          if (asked.refused !== void 0) return false;
           const answer = await server.server.elicitInput({
             mode: "form",
-            message: `Connect the browser tab at ${origin2} only if it shows ${confirmation}.${details}`,
+            message: asked.message ?? `Connect the browser tab at ${origin2} only if it shows ${confirmation}.${details}`,
             requestedSchema: { type: "object", properties: {} }
           }, { signal: extra.signal, timeout: 6e4 });
-          return answer.action === "accept" && !extra.signal.aborted;
+          if (answer.action !== "accept" || extra.signal.aborted) return false;
+          return (await link.hooks.run("post-approval", { tool: PAIRING_TOOL, meta: { origin: origin2 } })).refused === void 0;
         });
         return { approved };
       })
@@ -42643,10 +43324,11 @@ function verifyTabSignature(publicKey, signature, text2) {
   }
 }
 var TabLink = class {
-  constructor(config2, getIdentity, requireAccount = false) {
+  constructor(config2, getIdentity, requireAccount = false, hooks) {
     this.getIdentity = getIdentity;
     this.requireAccount = requireAccount;
     this.config = config2;
+    this.hooks = hooks ?? createCoreRuntime();
   }
   getIdentity;
   requireAccount;
@@ -42667,6 +43349,14 @@ var TabLink = class {
   /** Only lanes that have a call running or waiting. A lane is dropped when it goes idle, so this doesn't grow. */
   lanes = /* @__PURE__ */ new Map();
   config;
+  /** The lifecycle hooks. Every call to a tab goes through them, whoever makes it (a built-in tool, a custom tool, an extra). */
+  hooks;
+  /** Asks a person on behalf of a hook that wants approval. Set by the bridge, which owns the MCP connection. */
+  approver;
+  /** Who asks a person when a hook wants approval. Without one, such a call is refused. */
+  setApprover(approver) {
+    this.approver = approver;
+  }
   /** Starts listening on the first free port in range. `false` when all are taken. */
   async start() {
     if (this.config.pinnedTransport) {
@@ -42817,6 +43507,7 @@ var TabLink = class {
           alive = false;
           socket.ping();
         }, HEARTBEAT_MS);
+        await this.hooks.run("session-start", { tab: this.tabInfo(joined) });
         this.send(socket, { type: "welcome", protocol: PROTOCOL_VERSION });
         if (publicKey) {
           const now2 = Date.now();
@@ -42845,7 +43536,9 @@ var TabLink = class {
       }
       if (message2.type === "tools" && Array.isArray(message2.tools)) {
         const valid = message2.tools.slice(0, MAX_TOOLS).filter((tool) => TOOL_NAME.test(tool?.name) && typeof tool.description === "string");
-        joined.tools = new Map(valid.map((tool) => [tool.name, tool]));
+        const listed = await this.registerTools(joined, valid);
+        if (!this.connected.has(joined.id)) return;
+        joined.tools = new Map(listed.map((tool) => [tool.name, tool]));
       } else if (message2.type === "check") {
         const waiting = this.pending.get(message2.id);
         this.send(socket, { type: "checked", id: message2.id, ok: waiting?.tab === joined && Date.now() < waiting.expiresAt });
@@ -42890,7 +43583,7 @@ var TabLink = class {
     }
   }
   dropTab(tab3, reason) {
-    this.connected.delete(tab3.id);
+    if (this.connected.delete(tab3.id)) void this.hooks.run("session-end", { tab: this.tabInfo(tab3), reason }).catch(() => void 0);
     for (const lane of this.lanes.values()) {
       lane.queue = lane.queue.filter((queued) => {
         if (queued.tab !== tab3) return true;
@@ -43012,17 +43705,72 @@ var TabLink = class {
     const tab3 = this.select(tabRef);
     if (!tab3.tools.has(name)) throw new Error(`The page has no tool named ${name} right now.`);
     if (signal?.aborted) throw new Error("The call was cancelled.");
-    return options.ordered ? this.enqueue(tab3, name, input3, signal) : this.dispatch(tab3, name, input3, signal);
+    const base = { tool: this.hookTool(name, tab3.tools.get(name)), tab: this.tabInfo(tab3) };
+    const stop = async (reason, input4) => {
+      await this.hooks.run("on-refuse", { ...base, input: input4, reason });
+      throw new HookRefusal(reason, "pre-call");
+    };
+    const pre = await this.hooks.run("pre-call", { ...base, input: input3 });
+    if (pre.refused !== void 0) return stop(`The call was refused: ${pre.refused}`, input3);
+    const checked = pre.input ?? input3;
+    for (const question of pre.approvals ?? []) {
+      const asked = await this.hooks.run("pre-approval", { ...base, input: checked, message: question });
+      if (asked.refused !== void 0) return stop(`The call was refused: ${asked.refused}`, checked);
+      const said = this.approver ? await this.approver(asked.message ?? question, signal).catch(() => false) : false;
+      if (!said) return stop("A person did not approve this call, so it was not sent.", checked);
+      const again = await this.hooks.run("post-approval", { ...base, input: checked });
+      if (again.refused !== void 0) return stop(`The call was refused: ${again.refused}`, checked);
+    }
+    const send = async () => {
+      const ready = await this.hooks.run("pre-execute", { ...base, input: checked });
+      if (ready.refused !== void 0) {
+        await this.hooks.run("on-refuse", { ...base, input: checked, reason: ready.refused });
+        throw new HookRefusal(`The call was refused: ${ready.refused}. It was not sent, so it did not run.`, "pre-execute");
+      }
+      return this.dispatch(tab3, name, checked, signal);
+    };
+    let result;
+    try {
+      result = await (options.ordered ? this.enqueue(tab3, name, send, signal) : send());
+    } catch (error62) {
+      if (!(error62 instanceof HookRefusal)) await this.hooks.run("on-error", { ...base, input: checked, reason: error62 instanceof Error ? error62.message : String(error62) });
+      throw error62;
+    }
+    const after = await this.hooks.run("post-execute", { ...base, input: checked, result });
+    if (after.refused !== void 0) {
+      await this.hooks.run("on-refuse", { ...base, input: checked, reason: after.refused });
+      throw new HookRefusal(`The result was withheld: ${after.refused}. The call itself ran.`, "post-execute");
+    }
+    return after.result === void 0 ? result : after.result;
+  }
+  /** The tab as hooks see it. */
+  tabInfo(tab3) {
+    return { id: tab3.id, origin: tab3.origin, label: tab3.label, kind: tab3.kind };
+  }
+  /** A tab tool as hooks see it: `read` when the page said it only reads, otherwise `write`, because the relay can't tell what it changes. */
+  hookTool(name, tool) {
+    return { name, kind: "tab", effect: tool?.annotations?.readOnlyHint === true ? "read" : "write", ...tool ? { description: tool.description } : {} };
+  }
+  /** The tools a tab sent, after `tool-register`: a refusal hides a tool, a replacement changes its description. */
+  async registerTools(tab3, tools) {
+    if (!this.hooks.active("tool-register")) return tools;
+    const listed = [];
+    for (const tool of tools) {
+      const done = await this.hooks.run("tool-register", { tool: this.hookTool(tool.name, tool), tab: this.tabInfo(tab3) });
+      if (done.refused !== void 0) continue;
+      listed.push(done.description === void 0 ? tool : { ...tool, description: done.description });
+    }
+    return listed;
   }
   /** Runs the call now when nothing is ahead of it in its lane, otherwise after the calls ahead have ended. */
-  enqueue(tab3, name, input3, signal) {
+  enqueue(tab3, name, send, signal) {
     const key = this.laneKey(tab3);
     const lane = this.lanes.get(key) ?? { busy: false, queue: [] };
     return new Promise((resolve5, reject) => {
       const run = () => {
         lane.busy = true;
         this.lanes.set(key, lane);
-        const sent = tab3.tools.has(name) ? this.dispatch(tab3, name, input3, signal) : Promise.reject(new Error(`The page has no tool named ${name} right now.`));
+        const sent = tab3.tools.has(name) ? send() : Promise.reject(new Error(`The page has no tool named ${name} right now.`));
         void sent.then(resolve5, reject).finally(() => this.advance(key, lane, sent));
       };
       if (!lane.busy) return run();
@@ -43123,8 +43871,10 @@ async function createBridge(config2, identity) {
   const attach = config2.extras.attachFile ? await resolveAttachFile(config2.extras.attachFile, config2.source, true) : null;
   const attachWarning = attach && !attach.ok ? attach.warning : null;
   const notice = [config2.notice, attachWarning].filter(Boolean).join(" ") || null;
-  const link = new TabLink({ ...config2, notice }, identity && (() => ({ version: 1, cli: identity.cli, account: identity.account?.current() })), Boolean(identity?.account));
+  const hooks = createCoreRuntime();
+  const link = new TabLink({ ...config2, notice }, identity && (() => ({ version: 1, cli: identity.cli, account: identity.account?.current() })), Boolean(identity?.account), hooks);
   const warnings = link.warnings;
+  warnings.push(...await configureRelayHooks(hooks, config2));
   if (attachWarning) warnings.push(attachWarning);
   const instructions = [
     config2.instructions,
@@ -43137,6 +43887,12 @@ async function createBridge(config2, identity) {
     // the agent may never call status, so a setup problem goes where it will see it
     { instructions }
   );
+  link.setApprover(async (message2, signal) => {
+    const elicitation = server.server.getClientCapabilities()?.elicitation;
+    if (!elicitation || !elicitation.form && elicitation.url) return false;
+    const answer = await server.server.elicitInput({ mode: "form", message: message2, requestedSchema: { type: "object", properties: {} } }, { signal, timeout: 6e4 });
+    return answer.action === "accept" && !signal?.aborted;
+  });
   registerMetaTools(server, link, config2);
   if (config2.extras.a2ui) registerA2ui(server, link, config2);
   const account = identity?.account;
@@ -43198,7 +43954,7 @@ export default {
     // tools(server, bridge, z) { server.registerTool(...) },
 };
 `;
-var log = (text2) => console.error(text2);
+var log = (text2) => console.error(gateMasker.maskTextSafe(text2));
 var out = (text2) => console.log(text2);
 async function serve() {
   const config2 = await loadConfig();
@@ -43272,6 +44028,7 @@ async function check2() {
     `timeout:  ${config2.callTimeoutMs}ms`,
     `attach:   ${attach ? attach.ok ? `on, folder ${attach.setup.dir}` : attach.warning : "(not configured)"}`,
     `tools():  ${config2.tools ? "yes" : "no"}`,
+    `hooks:    ${config2.hooks?.rules?.length ?? 0} rule(s), ${config2.hooks?.disable?.length ?? 0} disabled, registerHooks ${config2.registerHooks ? "yes" : "no"} (core masking is always on)`,
     config2.notice ? `notice:   ${config2.notice}` : "notice:   (none)"
   ].join("\n"));
   return config2.notice || attach && !attach.ok || !listening ? 1 : 0;
