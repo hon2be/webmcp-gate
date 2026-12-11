@@ -6,7 +6,7 @@
  */
 import {
     approve, createHookRuntime, createMasker, proceed, refuse, replace,
-    type Hook, type HookConfig, type HookRuntime,
+    type Hook, type HookConfig, type HookMatch, type HookRuntime,
 } from "@webmcp-gate/hooks";
 import type { ResolvedConfig } from "../config/types.ts";
 
@@ -78,20 +78,48 @@ export function createCoreRuntime(): HookRuntime {
     return hooks;
 }
 
+/** What the relay really puts in the fields a hook can match on. A rule that asks for anything else could never fire, and a refusal that never fires is a hole. */
+export const RELAY_MATCHABLE = { effect: ["read", "write"], kind: ["tab", "relay"] } as const;
+
+/** Why a match can never be met by the relay, or null. `effect` is `read` when the tab says `readOnlyHint: true` and `write` otherwise (so `write` covers every tool that is not known to be read-only). */
+export function unsatisfiable(match: HookMatch | undefined): string | null {
+    if (!match) return null;
+    const bad = (values: readonly string[] | undefined, allowed: readonly string[]) => values?.filter((value) => !allowed.includes(value));
+    const effect = bad(match.effect, RELAY_MATCHABLE.effect);
+    if (effect?.length) return `the relay only knows the effects ${RELAY_MATCHABLE.effect.join(" and ")}, not ${effect.join(", ")} (use "write" for everything that is not read-only)`;
+    const kind = bad(match.kind, RELAY_MATCHABLE.kind);
+    if (kind?.length) return `the relay only sets kind ${RELAY_MATCHABLE.kind.join(" or ")}, not ${kind.join(", ")} (the tab's own kind is in \`tab.kind\`, for \`when\`)`;
+    if (match.brand !== undefined) return "the relay has no brand, so a rule on brand could never match";
+    return null;
+}
+
+/** A config that cannot be put in force as written. Unlike a warning it stops the setup. */
+export class HookConfigError extends Error {}
+
 /**
  * Adds the config's rules, then the config's code, to a runtime. A problem in the config never stops the relay,
  * it comes back as a warning. What was registered before an error stays, like it does for `tools`.
  */
 export async function configureRelayHooks(hooks: HookRuntime, config: Pick<ResolvedConfig, "hooks" | "registerHooks">): Promise<string[]> {
     const warnings: string[] = [];
+    for (const rule of config.hooks?.rules ?? []) {
+        const why = unsatisfiable(rule.match as HookMatch | undefined);
+        if (why) throw new HookConfigError(`Config hook rule ${rule.name} could never match: ${why}`);
+    }
     if (config.hooks) {
         const report = hooks.applyConfig(config.hooks as HookConfig);
         for (const { name, why } of report.denied) warnings.push(`Config hook rule ${name} was not applied: ${why}`);
     }
     if (config.registerHooks) {
         try {
-            await config.registerHooks({ register: hooks.register, status: hooks.status }, helpers);
+            const register: HookRegistry["register"] = (hook) => {
+                const why = unsatisfiable(hook.match);
+                if (why) throw new HookConfigError(`Hook ${hook.name} could never match: ${why}`);
+                return hooks.register(hook);
+            };
+            await config.registerHooks({ register, status: hooks.status }, helpers);
         } catch (error) {
+            if (error instanceof HookConfigError) throw error;
             warnings.push(`Config registerHooks failed: ${gateMasker.maskTextSafe(error instanceof Error ? error.message : String(error))}`);
         }
     }

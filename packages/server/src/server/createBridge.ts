@@ -9,7 +9,7 @@ import type { AccountProvider } from "../auth/identity/account.ts";
 import type { ResolvedConfig } from "../config/types.ts";
 import { registerA2ui } from "../extras/a2ui.ts";
 import { registerAttachFile, resolveAttachFile } from "../extras/attachFile.ts";
-import { configureRelayHooks, createCoreRuntime } from "./hooks.ts";
+import { HookConfigError, configureRelayHooks, createCoreRuntime } from "./hooks.ts";
 import { RESERVED_TOOL_NAMES, registerMetaTools } from "./metaTools.ts";
 import { TabLink } from "./tabLink.ts";
 
@@ -51,7 +51,13 @@ export async function createBridge(config: ResolvedConfig, identity?: { cli: Cli
     const hooks = createCoreRuntime();
     const link = new TabLink({ ...config, notice }, identity && (() => ({ version: 1, cli: identity.cli, account: identity.account?.current() })), Boolean(identity?.account), hooks);
     const warnings = link.warnings;
-    warnings.push(...(await configureRelayHooks(hooks, config)));
+    try {
+        warnings.push(...(await configureRelayHooks(hooks, config)));
+    } catch (error) {
+        // a rule that could never fire is not applied and says so loudly; the relay itself keeps running (a config problem never stops it)
+        if (!(error instanceof HookConfigError)) throw error;
+        warnings.push(`ERROR in the hook config, nothing after it was applied: ${error.message}`);
+    }
     if (attachWarning) warnings.push(attachWarning);
     const instructions = [
         config.instructions,

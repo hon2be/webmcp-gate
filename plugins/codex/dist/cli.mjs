@@ -33699,10 +33699,11 @@ function createMasker(options = {}) {
       let depth = 0;
       for (let i2 = start; i2 < text2.length; i2 += 1) {
         const char = text2[i2];
-        const inner = char === '"' || char === "\\" ? quoteTokenAt(text2, i2) : "";
+        const inner = char === '"' || char === "'" || char === "\\" ? quoteTokenAt(text2, i2) : "";
         if (inner) {
-          const close = stringEnd(text2, i2 + inner.length, '"', inner.length - 1);
-          if (close < 0) return { end: text2.length, wrap: "", open: true };
+          const close = stringEnd(text2, i2 + inner.length, inner[inner.length - 1], inner.length - 1);
+          const next = text2[skipSpace(text2, close)];
+          if (close < 0 || next !== void 0 && !",]}:[{\\".includes(next)) return { end: text2.length, wrap: "", open: true };
           i2 = close - 1;
         } else if (char === "[" || char === "{") depth += 1;
         else if ((char === "]" || char === "}") && (depth -= 1) === 0) return { end: i2 + 1, wrap: "", open: false };
@@ -33883,19 +33884,35 @@ function createMasker(options = {}) {
     }
     return pieces.join("");
   };
+  const safeCut = (masked, n) => {
+    let cut = Math.max(0, Math.min(n, masked.length));
+    for (let k = 1; k < MASK2.length; k += 1) {
+      if (cut - k >= 0 && masked.startsWith(MASK2, cut - k)) {
+        cut -= k;
+        break;
+      }
+    }
+    return masked.slice(0, cut);
+  };
   const maskAndClip2 = (text2) => {
     const masked = maskText2(text2);
-    return masked.length > maxText ? `${masked.slice(0, maxText)}\u2026(${masked.length} chars, first ${maxText} kept)` : masked;
+    return masked.length > maxText ? `${safeCut(masked, maxText)}\u2026(${masked.length} chars, first ${maxText} kept)` : masked;
   };
   const maskValue2 = (value) => {
     const seen = /* @__PURE__ */ new WeakSet();
     let budget = maxTotal;
     const walk = (current, depth) => {
       if (typeof current === "string") {
-        if (budget <= 0) return `\u2026(size limit ${maxTotal} reached)`;
-        const part = current.length > budget ? current.slice(0, budget) : current;
-        budget -= current.length;
-        return maskAndClip2(part) + (part.length < current.length ? `\u2026(size limit ${maxTotal} reached)` : "");
+        const masked = maskAndClip2(current);
+        const note = `\u2026(size limit ${maxTotal} reached)`;
+        if (budget <= note.length) return note;
+        if (masked.length <= budget) {
+          budget -= masked.length;
+          return masked;
+        }
+        const kept = safeCut(masked, budget - note.length);
+        budget = 0;
+        return kept + note;
       }
       if (typeof current === "bigint") return current.toString();
       if (typeof current === "function" || typeof current === "symbol") return void 0;
@@ -34116,9 +34133,10 @@ var positive = external_exports.number().int().positive();
 var hookStage = external_exports.enum(HOOK_STAGES);
 var hookMatch = external_exports.object({
   tool: external_exports.union([external_exports.string(), external_exports.array(external_exports.string())]).optional(),
-  effect: external_exports.array(external_exports.enum(["read", "write", "delete", "deploy"])).optional(),
-  kind: external_exports.array(external_exports.string()).optional(),
-  brand: external_exports.array(external_exports.number()).optional()
+  // only what the relay really sets: a rule on anything else could never fire, so it is an error, not a rule that silently does nothing
+  effect: external_exports.array(external_exports.enum(["read", "write"], { error: "the relay knows only read and write (write is every tool not marked read-only)" })).optional(),
+  kind: external_exports.array(external_exports.enum(["tab", "relay"], { error: "the relay sets kind tab or relay only (the tab's own kind is `tab.kind` for `when`)" })).optional(),
+  brand: external_exports.undefined({ error: "the relay has no brand, so a rule on brand could never match" }).optional()
 }).strict();
 var hookRule = external_exports.object({
   name: external_exports.string().min(1).max(60),
@@ -34303,16 +34321,39 @@ function createCoreRuntime() {
   for (const hook of CORE_HOOKS) hooks.registerCore(hook);
   return hooks;
 }
+var RELAY_MATCHABLE = { effect: ["read", "write"], kind: ["tab", "relay"] };
+function unsatisfiable(match) {
+  if (!match) return null;
+  const bad = (values, allowed) => values?.filter((value) => !allowed.includes(value));
+  const effect = bad(match.effect, RELAY_MATCHABLE.effect);
+  if (effect?.length) return `the relay only knows the effects ${RELAY_MATCHABLE.effect.join(" and ")}, not ${effect.join(", ")} (use "write" for everything that is not read-only)`;
+  const kind = bad(match.kind, RELAY_MATCHABLE.kind);
+  if (kind?.length) return `the relay only sets kind ${RELAY_MATCHABLE.kind.join(" or ")}, not ${kind.join(", ")} (the tab's own kind is in \`tab.kind\`, for \`when\`)`;
+  if (match.brand !== void 0) return "the relay has no brand, so a rule on brand could never match";
+  return null;
+}
+var HookConfigError = class extends Error {
+};
 async function configureRelayHooks(hooks, config2) {
   const warnings = [];
+  for (const rule of config2.hooks?.rules ?? []) {
+    const why = unsatisfiable(rule.match);
+    if (why) throw new HookConfigError(`Config hook rule ${rule.name} could never match: ${why}`);
+  }
   if (config2.hooks) {
     const report = hooks.applyConfig(config2.hooks);
     for (const { name, why } of report.denied) warnings.push(`Config hook rule ${name} was not applied: ${why}`);
   }
   if (config2.registerHooks) {
     try {
-      await config2.registerHooks({ register: hooks.register, status: hooks.status }, helpers);
+      const register = (hook) => {
+        const why = unsatisfiable(hook.match);
+        if (why) throw new HookConfigError(`Hook ${hook.name} could never match: ${why}`);
+        return hooks.register(hook);
+      };
+      await config2.registerHooks({ register, status: hooks.status }, helpers);
     } catch (error62) {
+      if (error62 instanceof HookConfigError) throw error62;
       warnings.push(`Config registerHooks failed: ${gateMasker.maskTextSafe(error62 instanceof Error ? error62.message : String(error62))}`);
     }
   }
@@ -43774,7 +43815,7 @@ var TabLink = class {
   tabInfo(tab3) {
     return { id: tab3.id, origin: tab3.origin, label: tab3.label, kind: tab3.kind };
   }
-  /** A tab tool as hooks see it: `read` when the page said it only reads, otherwise `write`, because the relay can't tell what it changes. */
+  /** A tab tool as hooks see it: `read` when the page said it only reads, otherwise `write`, because the relay can't tell what it changes. Unknown is `write`, so a rule on `write` also covers tools that delete or deploy. */
   hookTool(name, tool) {
     return { name, kind: "tab", effect: tool?.annotations?.readOnlyHint === true ? "read" : "write", ...tool ? { description: tool.description } : {} };
   }
@@ -43901,7 +43942,12 @@ async function createBridge(config2, identity) {
   const hooks = createCoreRuntime();
   const link = new TabLink({ ...config2, notice }, identity && (() => ({ version: 1, cli: identity.cli, account: identity.account?.current() })), Boolean(identity?.account), hooks);
   const warnings = link.warnings;
-  warnings.push(...await configureRelayHooks(hooks, config2));
+  try {
+    warnings.push(...await configureRelayHooks(hooks, config2));
+  } catch (error62) {
+    if (!(error62 instanceof HookConfigError)) throw error62;
+    warnings.push(`ERROR in the hook config, nothing after it was applied: ${error62.message}`);
+  }
   if (attachWarning) warnings.push(attachWarning);
   const instructions = [
     config2.instructions,
