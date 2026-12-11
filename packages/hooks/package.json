@@ -1,6 +1,6 @@
 {
     "name": "@webmcp-gate/hooks",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "description": "Lifecycle hooks and a fail-closed secret masker for webmcp-gate tool calls. Runs in the browser and in Node, no dependencies",
     "keywords": [
         "webmcp",
