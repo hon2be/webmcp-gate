@@ -77,18 +77,19 @@ export function createMasker(options: MaskOptions = {}): Masker {
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     /** A key that names a thing, not a secret: `id`, `set_id`, `articleIdB`, `uuid`, `ids`, `idx` … Its value is shown at any length, so a person can tell what a call is about. */
     const isIdKey = (key: string): boolean => /(?:^|[_.-])(?:id|ids|idx|uuid|guid)$/i.test(key) || /[a-z](?:Id|Ids|Idx|ID|Uuid|UUID|Guid)[A-Z]?$/.test(key);
-    /** The word right before a value (`id=`, `"setId":`, `id `) is an id key. */
-    const followsIdKey = (before: string): boolean => {
-        const found = /([A-Za-z0-9_.-]+)[\\"'\s]*(?:[:=]|%3[da]|\s)[\\"'\s]*$/i.exec(before);
-        return found !== null && !hasKeyword.test(found[1]) && isIdKey(found[1].split(".").pop() ?? "");
+    /** The value of an id key is shown only when the whole value is one plain identifier: no space, no delimiter, no secret word, at most 64 chars. */
+    const plainId = (value: string): boolean => /^[A-Za-z0-9_-]{1,64}$/.test(value) && !hasKeyword.test(value);
+    /** Extensions of a file name a person recognises. Anything else is not a file name. */
+    const FILE_EXT = /^(?:pdf|txt|png|jpe?g|gif|webp|svg|json|csv|xlsx?|docx?|pptx?|hwpx?|zip|mp3|mp4|wav|md|html?)$/i;
+    /** A piece of a title: letters (up to 20) with a few digits at the end, or a short number (a year, a date). Anything else looks random. */
+    const titlePiece = (piece: string): boolean => /^(?:[A-Za-z]{1,20}\d{0,4}|\d{1,8})$/.test(piece);
+    /** `quarterly-report-of-the-year.pdf`: a known extension and a stem made only of title pieces. One random piece anywhere (even alone) makes it a blob. A slash next to a word proves nothing. */
+    const looksLikeFile = (word: string): boolean => {
+        const dot = word.lastIndexOf(".");
+        if (dot <= 0 || !FILE_EXT.test(word.slice(dot + 1))) return false;
+        return word.slice(0, dot).split(/[._-]+/).every(titlePiece);
     };
-    /** A file name (`report-of-the-quarter-final-version.pdf`) or a path is not a secret blob. A dotted run of several long pieces still is. */
-    const FILE = /^\w[\w.-]*\.[A-Za-z0-9]{1,6}$/;
-    const looksLikeFile = (word: string, before: string | undefined, after: string | undefined): boolean => {
-        if (before === "/" || before === "\\" || after === "/" || after === "\\") return true;
-        if (!FILE.test(word)) return false;
-        return word.split(".").slice(0, -1).filter((piece) => piece.length >= 32).length <= 1;
-    };
+
     /** Set while `maskValue` masks the value of an id key: the long-blob rule is off for it, every secret rule stays on. */
     let blobsAllowed = false;
 
@@ -199,7 +200,7 @@ export function createMasker(options: MaskOptions = {}): Masker {
                 }
             }
             if (valueStart < 0) {
-                if (word.length >= 32 && !blobsAllowed && /[A-Za-z0-9_-]{32}/.test(word) && !UUID.test(word) && !looksLikeFile(word, text[start - 1], text[end]) && !followsIdKey(text.slice(Math.max(0, start - 80), start))) {
+                if (word.length >= 32 && !blobsAllowed && /[A-Za-z0-9_-]{32}/.test(word) && !UUID.test(word) && !looksLikeFile(word)) {
                     out.push(text.slice(last, start), word.replace(LONG_BLOB, MASK));
                     last = end;
                 }
@@ -395,7 +396,7 @@ export function createMasker(options: MaskOptions = {}): Masker {
                 result = Object.fromEntries(
                     Object.entries(current).map(([key, item]) => [
                         maskAndClip(key),
-                        SECRET_KEY.test(key) ? MASK : isIdKey(key) && typeof item === "string" ? withBlobs(() => walk(item, depth + 1)) : walk(item, depth + 1),
+                        SECRET_KEY.test(key) ? MASK : isIdKey(key) && typeof item === "string" && plainId(item) ? withBlobs(() => walk(item, depth + 1)) : walk(item, depth + 1),
                     ]),
                 );
             }

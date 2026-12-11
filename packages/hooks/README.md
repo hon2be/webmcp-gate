@@ -49,7 +49,7 @@ masker.maskValueSafe({ user: "a", accessToken: "eyJ…" });   // { user: "a", ac
 
 ## Masker limits
 
-- It hides JWTs, `Bearer`/`Authorization`/`Cookie`, values of secret-looking keys (any nesting, escaping, percent-encoding), and **any run of 32+ letters/digits/`_`/`-`** (over-masking on purpose; UUIDs and the value of an `id` key are shown).
+- It hides JWTs, `Bearer`/`Authorization`/`Cookie`, values of secret-looking keys (any nesting, escaping, percent-encoding), and **any run of 32+ letters/digits/`_`/`-`** (over-masking on purpose). Shown: UUIDs, file names with a known extension made of plain words, and the value of an `id` key in an object given to `maskValue` when it is one plain identifier (≤64 chars). In free text a 32+ run is always hidden, so show targets as separate fields.
 - It edits the text in place and never parses and re-writes it.
 - Text over `hardLimit` (50,000) is masked in windows and keeps its size. `maxText`, `maxItems`, `maxDepth` and `maxTotal` cut what you ask it to, after masking.
 - It cannot know a secret that has no key and is shorter than 32 characters.
