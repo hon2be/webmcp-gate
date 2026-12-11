@@ -77,7 +77,7 @@ await host.registerTool({
 
 More in [docs/integrating.md](docs/integrating.md). The wire protocol is documented ([docs/protocol.md](docs/protocol.md)), so you can write your own client.
 
-Packages: `@webmcp-gate/client` (your page), `@webmcp-gate/server` (relay and CLI), `@webmcp-gate/protocol` (shared types), `@webmcp-gate/a2ui` (optional: the agent shows an interface in your page, see [A2UI](docs/a2ui.md)). `client`, `server`, `protocol` and `hooks` are `0.3.0`; `a2ui` is `0.2.2`. It is below 1.0, so the API may change between minor versions. Pin the exact version in your MCP config (`@webmcp-gate/server@0.3.0`), because `npx -y` without one takes the latest.
+Packages: `@webmcp-gate/client` (your page), `@webmcp-gate/server` (relay and CLI), `@webmcp-gate/protocol` (shared types), `@webmcp-gate/a2ui` (optional: the agent shows an interface in your page, see [A2UI](docs/a2ui.md)). `client`, `server`, `protocol` and `hooks` are `0.3.1`; `a2ui` is `0.2.2`. It is below 1.0, so the API may change between minor versions. Pin the exact version in your MCP config (`@webmcp-gate/server@0.3.1`), because `npx -y` without one takes the latest.
 
 ## Config
 
@@ -102,7 +102,7 @@ A config is code, so it runs only after you approve it with `webmcp-gate trust`.
 When an app only needs allowed origins and an upload folder, one command installs the plugin, writes `~/webmcp-gate.config.mjs` with those values and trusts it:
 
 ```
-npx -y @webmcp-gate/server@0.3.0 install codex --origin https://app.example.com --attach ~/app-uploads
+npx -y @webmcp-gate/server@0.3.1 install codex --origin https://app.example.com --attach ~/app-uploads
 ```
 
 Use `claude` or `all` instead of `codex`, and restart the agent afterwards.
@@ -148,7 +148,7 @@ Details and limits: [docs/security.md](docs/security.md).
 
 ## More
 
-[FAQ](docs/faq.md) · [What was checked](docs/status.md) · [Related projects](docs/related-work.md) · [Roadmap](docs/roadmap.md) · [Architecture](docs/architecture.md) · [Hooks and masking](docs/hooks.md) · [Plugins](docs/plugins.md) · [Privacy](docs/privacy.md)
+[FAQ](docs/faq.md) · [What was checked](docs/status.md) · [Related projects](docs/related-work.md) · [Roadmap](docs/roadmap.md) · [Architecture](docs/architecture.md) · [Changelog](CHANGELOG.md) · [Hooks and masking](docs/hooks.md) · [Plugins](docs/plugins.md) · [Privacy](docs/privacy.md)
 
 ## Develop
 

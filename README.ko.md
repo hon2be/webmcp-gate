@@ -77,7 +77,7 @@ await host.registerTool({
 
 자세한 설명은 [docs/integrating.md](docs/integrating.md)(영문)에 있습니다. 통신 규약이 공개돼 있어서([docs/protocol.md](docs/protocol.md)) 직접 클라이언트를 만들어도 됩니다.
 
-패키지: `@webmcp-gate/client`(페이지), `@webmcp-gate/server`(중계와 CLI), `@webmcp-gate/protocol`(공통 타입). `client` · `server` · `protocol` · `hooks` 는 `0.3.0`, `a2ui` 는 `0.2.2`입니다. 1.0 미만이라 마이너 버전 사이에 API가 바뀔 수 있습니다. MCP 설정에는 정확한 버전(`@webmcp-gate/server@0.3.0`)을 고정하세요. 버전 없이 `npx -y`를 쓰면 최신 버전을 받습니다.
+패키지: `@webmcp-gate/client`(페이지), `@webmcp-gate/server`(중계와 CLI), `@webmcp-gate/protocol`(공통 타입). `client` · `server` · `protocol` · `hooks` 는 `0.3.1`, `a2ui` 는 `0.2.2`입니다. 1.0 미만이라 마이너 버전 사이에 API가 바뀔 수 있습니다. MCP 설정에는 정확한 버전(`@webmcp-gate/server@0.3.1`)을 고정하세요. 버전 없이 `npx -y`를 쓰면 최신 버전을 받습니다.
 
 ## 설정
 
@@ -104,7 +104,7 @@ export default {
 허용할 주소와 첨부 폴더만 정하면 되는 앱은, 명령 하나가 플러그인을 설치하고 그 값으로 `~/webmcp-gate.config.mjs`를 써서 승인까지 합니다.
 
 ```
-npx -y @webmcp-gate/server@0.3.0 install codex --origin https://app.example.com --attach ~/app-uploads
+npx -y @webmcp-gate/server@0.3.1 install codex --origin https://app.example.com --attach ~/app-uploads
 ```
 
 `codex` 대신 `claude`나 `all`을 쓸 수 있습니다. 끝나면 에이전트를 다시 켜세요.
@@ -150,7 +150,7 @@ npx -y @webmcp-gate/server@0.3.0 install codex --origin https://app.example.com 
 
 ## 더 보기
 
-[자주 묻는 질문](docs/faq.md)(영문) · [확인한 것](docs/status.md) · [비슷한 프로젝트](docs/related-work.md) · [로드맵](docs/roadmap.md) · [구조](docs/architecture.md) · [훅과 마스킹](docs/hooks.md) · [플러그인](docs/plugins.md) · [개인정보](docs/privacy.md) (모두 영문)
+[자주 묻는 질문](docs/faq.md)(영문) · [확인한 것](docs/status.md) · [비슷한 프로젝트](docs/related-work.md) · [로드맵](docs/roadmap.md) · [구조](docs/architecture.md) · [변경 내역](CHANGELOG.md) · [훅과 마스킹](docs/hooks.md) · [플러그인](docs/plugins.md) · [개인정보](docs/privacy.md) (모두 영문)
 
 ## 개발
 
