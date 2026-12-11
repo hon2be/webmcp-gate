@@ -79,7 +79,7 @@ test("hundreds of thousands of unclosed quotes, backslashes and keywords are lin
 
 test("the size limits of maskValue: one string and the whole value", () => {
     const small = createMasker({ maxText: 100, maxTotal: 300 });
-    const out = small.maskValueSafe({ a: "x".repeat(1000), b: ["y".repeat(150), "z".repeat(150), "w".repeat(150)] });
+    const out = small.maskValueSafe({ a: "x ".repeat(500), b: ["y ".repeat(75), "z ".repeat(75), "w ".repeat(75)] });
     assert.ok(JSON.stringify(out).length < 1200, String(JSON.stringify(out).length));
     assert.match(JSON.stringify(out), /size limit/);
 });
@@ -178,4 +178,55 @@ test("fuzz without a key: a 40-char blob is hidden in every context unless it fo
         for (let i = n % 3; i > 0; i -= 1) text = encodeURIComponent(text);
         assert.ok(!m.maskValueSafe(text).includes(b.slice(2, 30)), text);
     }
+});
+
+test("single quotes inside a structure do not end it early; unmatched ones hide to the end", () => {
+    for (const text of [
+        "token=['a]b', 'S3cr3t-xyz']", "token=['a}b', 'S3cr3t-xyz']", "secret={'a': ']', 'b': 'S3cr3t-xyz'}", "token=['a,b', \"]\", 'S3cr3t-xyz']",
+        "token=['it\\'s ]', 'S3cr3t-xyz']", "token=[{'k': ['}', 'S3cr3t-xyz']}] tail", "token=['unclosed ] S3cr3t-xyz", "token=[\"a'b]\", 'x', 'S3cr3t-xyz']",
+        "{\"password\": ['a\\\"]', 'S3cr3t-xyz']}", "token=[\\'a]b\\', \\'S3cr3t-xyz\\']",
+    ]) assert.ok(!m.maskText(text).includes("S3cr3t"), text);
+    assert.ok(m.maskText("token=['a]b', 'S3cr3t-xyz'] tail").endsWith("tail"));
+});
+
+test("fuzz: single-quote and mixed-quote structures (seed 20261211, 3000 cases)", () => {
+    const random = rng(FUZZ.seed);
+    const pick = (items) => items[Math.floor(random() * items.length)];
+    for (let n = 0; n < 3000; n += 1) {
+        const q = () => pick(["'", '"', "'", "\\'", '\\"']);
+        const junk = () => pick(["a]b", "a}b", "x,y", "[", "{", "]", "}", "it's", 'say "hi"']);
+        const items = Array.from({ length: 1 + Math.floor(random() * 4) }, () => { const a = q(); return `${a}${junk()}${a}`; });
+        const secret = `${q()}S3cr3t-xyz${q()}`;
+        const at = Math.floor(random() * (items.length + 1));
+        items.splice(at, 0, secret);
+        const open = pick(["[", "{'k': [", "[{'k': "]);
+        const text = `${pick(["token", "password", "apiKey", "secret"])}${pick(["=", ": ", "="])}${open}${items.join(", ")}${pick(["]", "]}", "", "]]"])} tail`;
+        const out = m.maskValueSafe(text);
+        assert.ok(!out.includes("S3cr3t"), `${text} -> ${out}`);
+    }
+});
+
+test("the size budget masks first and cuts after: a cut never leaves a piece of a secret", () => {
+    const secret = "S3cr3t-abcdefghijklmnopqrstuvwxyz";
+    const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJTM2NyM3QteHl6In0.c2lnLVMzY3IzdC14eXo";
+    const inputs = [`token="${secret}" tail`, `xx token="${secret}" tail`, `${jwt} tail`, `a ${jwt}`, `{"password":"${secret}"}`, `Authorization: Bearer ${secret}`];
+    for (const total of [20, 30, 40, 50, 60, 80]) {
+        const masker = createMasker({ maxTotal: total });
+        for (const input of inputs) {
+            for (let pad = 0; pad < 30; pad += 3) {
+                const out = JSON.stringify(masker.maskValueSafe(`${"p".repeat(pad)} ${input}`));
+                assert.ok(!/S3cr3t|eyJhbGci|abcdefghijkl|c2lnLVMz/.test(out), `${total}/${pad}: ${out}`);
+                assert.ok(!/\[mas(?!ked\])/.test(out), `half mask word: ${out}`);
+            }
+        }
+    }
+});
+
+test("the size budget with several items: the last one that does not fit is cut after masking", () => {
+    const masker = createMasker({ maxTotal: 60 });
+    const out = masker.maskValueSafe(["short one", 'token="S3cr3t-abcdefghijklmnopqrstuvwxyz"', `key=${"v".repeat(200)} token="S3cr3t-zzz"`, "never seen"]);
+    const text = JSON.stringify(out);
+    assert.ok(!text.includes("S3cr3t") && !text.includes("zzz"), text);
+    assert.match(text, /size limit/);
+    assert.ok(text.includes("short one"));
 });
