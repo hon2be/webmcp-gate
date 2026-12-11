@@ -142,12 +142,13 @@ Inside the relay and the message flow: [docs/architecture.md](docs/architecture.
 - Several tabs and several agent sessions can be connected at once. Each connection needs the code a person pasted, and when a relay has several tabs every call has to name one (`tab`, an id or a label).
 - `attach_file` is off unless you set a folder, and it stays inside it.
 - A config runs only after `trust`, as a single file.
+- Results, errors, logs and approval texts are masked for tokens and secrets, always. Hooks can only make a call stricter. See [docs/hooks.md](docs/hooks.md).
 
 Details and limits: [docs/security.md](docs/security.md).
 
 ## More
 
-[FAQ](docs/faq.md) · [What was checked](docs/status.md) · [Related projects](docs/related-work.md) · [Roadmap](docs/roadmap.md) · [Architecture](docs/architecture.md) · [Plugins](docs/plugins.md) · [Privacy](docs/privacy.md)
+[FAQ](docs/faq.md) · [What was checked](docs/status.md) · [Related projects](docs/related-work.md) · [Roadmap](docs/roadmap.md) · [Architecture](docs/architecture.md) · [Hooks and masking](docs/hooks.md) · [Plugins](docs/plugins.md) · [Privacy](docs/privacy.md)
 
 ## Develop
 

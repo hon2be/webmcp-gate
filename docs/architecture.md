@@ -102,6 +102,10 @@ What a leaving tab frees, and when:
 
 `test/tabCleanup.test.mjs` joins and leaves 25 times with the same label and checks that `stats()` is back to zero. Worst-case memory is 20 tabs, each with up to 5,000 tools sent in messages of up to 20 MB. That bound is on paper, it has not been measured.
 
+### Hooks
+
+`TabLink` owns a hook runtime (`@webmcp-gate/hooks`). A call passes `pre-call`, the approvals (`pre-approval`, the person, `post-approval`), then waits its turn in the ordering lane and passes `pre-execute` just before it is sent. The tab's answer passes `post-execute`, where the core hook masks it. Core hooks cannot be switched off. [hooks.md](hooks.md) has the stage table.
+
 ## A tab's messages
 
 ```
