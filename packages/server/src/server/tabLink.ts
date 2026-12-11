@@ -557,7 +557,7 @@ export class TabLink {
         return { id: tab.id, origin: tab.origin, label: tab.label, kind: tab.kind };
     }
 
-    /** A tab tool as hooks see it: `read` when the page said it only reads, otherwise `write`, because the relay can't tell what it changes. */
+    /** A tab tool as hooks see it: `read` when the page said it only reads, otherwise `write`, because the relay can't tell what it changes. Unknown is `write`, so a rule on `write` also covers tools that delete or deploy. */
     private hookTool(name: string, tool?: TabTool): HookTool {
         return { name, kind: "tab", effect: tool?.annotations?.readOnlyHint === true ? "read" : "write", ...(tool ? { description: tool.description } : {}) };
     }

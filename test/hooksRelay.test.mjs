@@ -72,3 +72,26 @@ test("check shows the hooks of a trusted config", async () => {
     const result = cli(["check"], project);
     assert.match(result.stdout + result.stderr, /hook/i);
 });
+
+const noteOf = async (config) => {
+    const project = await makeProject(config);
+    trustProject(project);
+    const agent = await startAgent({ project });
+    const status = (await agent.use("status")).data;
+    return { names: status.hooks.hooks.map((hook) => hook.name), text: JSON.stringify(status) };
+};
+
+test("a rule the relay could never match is refused when the config loads", async () => {
+    for (const match of ['{ effect: ["delete"] }', '{ effect: ["deploy"] }', "{ brand: [1] }", '{ kind: ["cms"] }']) {
+        const { names, text } = await noteOf(`export default { hooks: { rules: [{ name: "never", stage: "pre-call", match: ${match}, action: "refuse" }] } };`);
+        assert.equal(names.some((name) => name.endsWith("never")), false, match);
+        assert.match(text, /hooks\.rules|could never|relay/i, match);
+    }
+});
+
+test("registerHooks with a match that cannot fire is an error, valid rules still work", async () => {
+    const bad = await noteOf(`export default { registerHooks(hooks, { refuse }) { hooks.register({ name: "never", stage: "pre-call", match: { effect: ["delete"] }, run: () => refuse("x") }); } };`);
+    assert.equal(bad.names.some((name) => name.endsWith("never")), false);
+    const good = await noteOf(`export default { hooks: { rules: [{ name: "fine", stage: "pre-call", match: { effect: ["write"], kind: ["tab"] }, action: "refuse" }] } };`);
+    assert.equal(good.names.some((name) => name.endsWith("fine")), true);
+});

@@ -107,6 +107,15 @@ export default {
 
 `approve` is only for `pre-call`. The person's answer comes from the agent's MCP host (an elicitation form). A host without form support gives "no", so a hook that asks can only make a call stricter.
 
+What the relay puts in the fields a rule can match on (a rule asking for anything else could never fire, so **the config is refused at load** and `registerHooks` gets an error; it is never ignored quietly):
+
+| Field | Values in the relay | Notes |
+|---|---|---|
+| `tool.name` | the tab tool's name | `*` wildcard in `match.tool` |
+| `tool.kind` | `tab` for a page's tool, `relay` for the relay's own (pairing confirmation) | the tab's own `kind` is `context.tab.kind` (use `when`) |
+| `tool.effect` | `read` when the tab says `readOnlyHint: true`, otherwise `write` | unknown is `write` on purpose: a refusing rule on `write` also catches tools that delete or deploy. `delete` and `deploy` are never set |
+| `brandId` | never set | `match.brand` is refused in the relay |
+
 Match fields: `tool` (name or list, `*` wildcard), `effect` (`read`, `write`, `delete`, `deploy`), `kind`, `brand`. The relay sets `effect` to `read` only when the tab tool says `readOnlyHint: true`, otherwise `write`.
 
 `status` shows the hooks that are in force, their call and error counts and the last records.
