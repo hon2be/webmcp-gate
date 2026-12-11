@@ -20,13 +20,15 @@ const MASKED = "[masked]";
 export const CONNECTION_SHAPE = /wgate[sp]?1\.\d{2,5}\.[0-9A-Za-z-]{10,}(?:\.[a-f0-9]{16,})?/g;
 
 /**
- * The one masker of the relay. Nothing is cut to a length here, a result keeps its size (the relay has its own `maxResultChars`),
+ * The one masker of the relay. Only absurd sizes are cut here (the relay has its own `maxResultChars`),
  * and it is the same function for tool results, errors, approval texts, hook records, the hook status and the log.
  */
 export const gateMasker = createMasker({
     mask: MASKED,
-    maxText: Infinity,
-    maxItems: Infinity,
+    // finite, so one huge value cannot make the relay work without end; the relay's own maxResultChars cuts far below these
+    maxText: 1_000_000,
+    maxItems: 10_000,
+    maxTotal: 4_000_000,
     maxDepth: 64,
     extraPatterns: [[CONNECTION_SHAPE, MASKED]],
 });

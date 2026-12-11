@@ -33653,118 +33653,137 @@ var HookRefusal = class extends Error {
 var BASE_KEYWORDS = ["token", "jwt", "authorization", "secret", "pass(?:word|wd)?", "pwd", "api[_-]?key", "credential", "session[_-]?id", "jsessionid"];
 var BASE_SECRET_KEY = "(pass(word|wd)?|pwd|token|secret|jwt|authorization|cookie|api[_-]?key|credential|bearer|session[_-]?id|jsessionid)";
 var escapeWord = (word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-var isKeyChar = (char) => char !== void 0 && /[A-Za-z0-9_-]/.test(char);
-var isBlank = (char) => char === " " || char === "	";
 function createMasker(options = {}) {
   const MASK2 = options.mask ?? "[masked]";
   const maxText = options.maxText ?? 4e3;
   const maxItems = options.maxItems ?? 200;
   const maxDepth = options.maxDepth ?? 12;
   const hardLimit = options.hardLimit ?? 5e4;
+  const maxTotal = options.maxTotal ?? Infinity;
   const extra = (options.extraKeywords ?? []).map(escapeWord);
   const KEYWORD = `(?:${[...BASE_KEYWORDS, ...extra].join("|")})`;
   const SECRET_KEY2 = new RegExp(extra.length ? `(${[BASE_SECRET_KEY.slice(1, -1), ...extra].join("|")})` : BASE_SECRET_KEY, "i");
   const hasKeyword = new RegExp(KEYWORD, "i");
   const keywordGlobal = new RegExp(KEYWORD, "gi");
   const extraPatterns = options.extraPatterns ?? [];
-  const jsonValueEnd = (text2, from) => {
-    if (text2[from] === '"') {
-      let i2 = from + 1;
-      while (i2 < text2.length) {
-        if (text2[i2] === "\\") i2 += 2;
-        else if (text2[i2] === '"') return { end: i2 + 1, open: false };
-        else i2 += 1;
-      }
-      return { end: text2.length, open: true };
+  const SHAPE = new RegExp(`${KEYWORD}|eyJ|bearer|cookie|authorization|%3[da]|[A-Za-z0-9_-]{32}`, "i");
+  const VALUE_END = /[&\s"';,#}\]]/;
+  const ENCODED_VALUE_END = /^(%26|%23|%3B|%2C|%22|%27)/i;
+  const LONG_BLOB = /[A-Za-z0-9_-]{32,}/g;
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const ID_KEY_BEFORE = /(?:^|[^A-Za-z0-9])[A-Za-z0-9_.-]*(?:[a-z]Id|_id|-id|\bid|uuid|guid)[\\"'\s]*(?:[:=]|%3[da])[\\"'\s]*$/;
+  const quoteTokenAt = (text2, i) => {
+    let j = i;
+    while (text2[j] === "\\") j += 1;
+    return text2[j] === '"' || text2[j] === "'" ? text2.slice(i, j + 1) : "";
+  };
+  const stringEnd = (text2, from, quote, slashes) => {
+    for (let i = from; i < text2.length; i += 1) {
+      const char = text2[i];
+      if (char === "\\") {
+        let j = i;
+        while (text2[j] === "\\") j += 1;
+        if (text2[j] === quote && (slashes > 0 ? j - i === slashes : (j - i) % 2 === 0)) return j + 1;
+        i = j;
+      } else if (char === quote && slashes === 0) return i + 1;
     }
+    return -1;
+  };
+  const valueEnd = (text2, start) => {
+    const token = quoteTokenAt(text2, start);
+    if (token) {
+      const close = stringEnd(text2, start + token.length, token[token.length - 1], token.length - 1);
+      return { end: close < 0 ? text2.length : close, wrap: token, open: close < 0 };
+    }
+    if (text2[start] === "[" || text2[start] === "{") {
+      let depth = 0;
+      for (let i2 = start; i2 < text2.length; i2 += 1) {
+        const char = text2[i2];
+        const inner = char === '"' || char === "\\" ? quoteTokenAt(text2, i2) : "";
+        if (inner) {
+          const close = stringEnd(text2, i2 + inner.length, '"', inner.length - 1);
+          if (close < 0) return { end: text2.length, wrap: "", open: true };
+          i2 = close - 1;
+        } else if (char === "[" || char === "{") depth += 1;
+        else if ((char === "]" || char === "}") && (depth -= 1) === 0) return { end: i2 + 1, wrap: "", open: false };
+      }
+      return { end: text2.length, wrap: "", open: true };
+    }
+    let i = start;
+    while (i < text2.length && !VALUE_END.test(text2[i]) && !(text2[i] === "%" && ENCODED_VALUE_END.test(text2.slice(i, i + 3)))) i += 1;
+    return { end: i, wrap: "", open: false };
+  };
+  const skipSpace = (text2, from) => {
     let i = from;
-    while (i < text2.length && !/[,}\]\s]/.test(text2[i])) i += 1;
-    return { end: i, open: false };
+    while (i < text2.length && /\s/.test(text2[i])) i += 1;
+    return i;
   };
-  const maskJson = (text2) => {
-    const strings = /"(?:[^"\\]|\\.)*"/g;
-    let out2 = "";
+  const maskTokens = (text2) => {
+    const out2 = [];
     let last = 0;
     let open3 = false;
-    let match;
-    while (match = strings.exec(text2)) {
-      const end = match.index + match[0].length;
-      if (!hasKeyword.test(match[0])) continue;
-      let i = end;
-      while (i < text2.length && /\s/.test(text2[i])) i += 1;
-      let isKey = text2[i] === ":";
-      if (!isKey && text2[i] === ",") {
-        let before = match.index - 1;
-        while (before >= 0 && /\s/.test(text2[before])) before -= 1;
-        isKey = text2[before] === "[";
+    let quote = -1;
+    const nextQuote = (from) => {
+      if (quote < from) {
+        quote = text2.indexOf('"', from);
+        if (quote < 0) quote = Infinity;
       }
-      if (!isKey) continue;
-      i += 1;
-      while (i < text2.length && /\s/.test(text2[i])) i += 1;
-      const value = jsonValueEnd(text2, i);
-      out2 += `${text2.slice(last, i)}"${MASK2}"`;
-      last = value.end;
-      open3 = value.open;
-      strings.lastIndex = value.end;
-    }
-    return { text: out2 + text2.slice(last), open: open3 };
-  };
-  const maskPairs = (text2) => {
-    let open3 = false;
-    const word = new RegExp(KEYWORD, "gi");
-    let out2 = "";
-    let last = 0;
+      return quote;
+    };
+    const words = /[\w.-]+/g;
     let match;
-    while (match = word.exec(text2)) {
-      let i = match.index + match[0].length;
-      while (isKeyChar(text2[i])) i += 1;
-      let j = i;
-      while (isBlank(text2[j])) j += 1;
-      const here = text2[j];
-      const encoded = /^%3[DA]/i.test(text2.slice(i, i + 3));
-      let start;
-      let stop;
-      if (here === "=") {
-        start = j + 1;
-        while (isBlank(text2[start])) start += 1;
-        stop = /[&\s"';,#]/;
-      } else if (here === ":" && isBlank(text2[j + 1])) {
-        start = j + 1;
-        while (isBlank(text2[start])) start += 1;
-        stop = /[\s"',;]/;
-      } else if (encoded) {
-        start = i + 3;
-        stop = /[&\s"';,#]/;
-      } else {
-        word.lastIndex = i;
-        continue;
-      }
-      let end = start;
-      const quote = !encoded && (text2[start] === '"' || text2[start] === "'") ? text2[start] : "";
-      if (quote) {
-        start += 1;
-        end = start;
-        while (end < text2.length && !(text2[end] === quote && text2[end - 1] !== "\\")) end += 1;
-        if (end >= text2.length) open3 = true;
-      } else {
-        const limit = encoded ? Math.min(text2.length, start + 2e3) : text2.length;
-        while (end < limit && !stop.test(text2[end])) {
-          if (encoded && /^%(26|23|3B|2C)/i.test(text2.slice(end, end + 3))) break;
-          end += 1;
+    while ((match = words.exec(text2)) !== null) {
+      const start = match.index;
+      const end = start + match[0].length;
+      if (start < last) continue;
+      const word = match[0];
+      const jwt2 = word.indexOf("eyJ");
+      if (jwt2 >= 0) {
+        const parts = word.slice(jwt2).split(".");
+        if (parts.length >= 3 && parts[0].length >= 7 && parts[1].length >= 4) {
+          out2.push(text2.slice(last, start + jwt2), MASK2);
+          last = end;
+          continue;
         }
       }
-      out2 += `${text2.slice(last, start)}${MASK2}`;
-      last = end;
-      word.lastIndex = end;
+      let valueStart = -1;
+      if (hasKeyword.test(word)) {
+        if (/^%3[da]/i.test(text2.slice(end, end + 3))) valueStart = skipSpace(text2, end + 3);
+        else {
+          const q = quoteTokenAt(text2, end);
+          const k = skipSpace(text2, end + q.length);
+          if (text2[k] === "=" || text2[k] === ":") valueStart = skipSpace(text2, k + 1);
+          else if (q && text2[k] === ",") valueStart = skipSpace(text2, k + 1);
+          else if (!q && nextQuote(end) !== Infinity) {
+            const close = nextQuote(end);
+            const after = skipSpace(text2, close + 1);
+            if (close - end <= 400 && (text2[after] === ":" || text2[after] === ",")) valueStart = skipSpace(text2, after + 1);
+          }
+        }
+      }
+      if (valueStart < 0) {
+        if (word.length >= 32 && /[A-Za-z0-9_-]{32}/.test(word) && !UUID.test(word) && !ID_KEY_BEFORE.test(text2.slice(Math.max(0, start - 80), start))) {
+          out2.push(text2.slice(last, start), word.replace(LONG_BLOB, MASK2));
+          last = end;
+        }
+        continue;
+      }
+      const value = valueEnd(text2, valueStart);
+      out2.push(text2.slice(last, valueStart), `${value.wrap}${MASK2}${value.wrap}`);
+      last = value.end;
+      open3 = value.open;
+      words.lastIndex = Math.max(value.end, end);
     }
-    return { text: out2 + text2.slice(last), open: open3 };
+    out2.push(text2.slice(last));
+    return { text: out2.join(""), open: open3 };
   };
   const maskOnce = (text2) => {
-    let next = text2.replace(/eyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]*/g, MASK2).replace(/(Bearer\s+)[^\s"',;]+/gi, `$1${MASK2}`).replace(/(authorization\s*:\s*(?:basic|digest|token)?\s*)[^\r\n"',;]+/gi, `$1${MASK2}`).replace(/((?:set-)?cookie\s*:\s*)[^\r\n]*/gi, `$1${MASK2}`);
+    let next = text2;
+    if (SHAPE.test(next)) {
+      next = next.replace(/(Bearer\s+)[^\s"',;]+/gi, `$1${MASK2}`).replace(/(authorization\s*:\s*(?:basic|digest|token)?\s*)[^\r\n"',;]+/gi, `$1${MASK2}`).replace(/((?:set-)?cookie\s*:\s*)[^\r\n]*/gi, `$1${MASK2}`);
+    }
     for (const [pattern, replacement] of extraPatterns) next = next.replace(pattern, replacement);
-    const json2 = maskJson(next);
-    const pairs = maskPairs(json2.text);
-    return { text: pairs.text, open: json2.open || pairs.open };
+    return SHAPE.test(next) ? maskTokens(next) : { text: next, open: false };
   };
   const decodeRuns = (text2) => {
     let broken = false;
@@ -33870,8 +33889,14 @@ function createMasker(options = {}) {
   };
   const maskValue2 = (value) => {
     const seen = /* @__PURE__ */ new WeakSet();
+    let budget = maxTotal;
     const walk = (current, depth) => {
-      if (typeof current === "string") return maskAndClip2(current);
+      if (typeof current === "string") {
+        if (budget <= 0) return `\u2026(size limit ${maxTotal} reached)`;
+        const part = current.length > budget ? current.slice(0, budget) : current;
+        budget -= current.length;
+        return maskAndClip2(part) + (part.length < current.length ? `\u2026(size limit ${maxTotal} reached)` : "");
+      }
       if (typeof current === "bigint") return current.toString();
       if (typeof current === "function" || typeof current === "symbol") return void 0;
       if (current === null || typeof current !== "object") return current;
@@ -34241,8 +34266,10 @@ var MASKED = "[masked]";
 var CONNECTION_SHAPE = /wgate[sp]?1\.\d{2,5}\.[0-9A-Za-z-]{10,}(?:\.[a-f0-9]{16,})?/g;
 var gateMasker = createMasker({
   mask: MASKED,
-  maxText: Infinity,
-  maxItems: Infinity,
+  // finite, so one huge value cannot make the relay work without end; the relay's own maxResultChars cuts far below these
+  maxText: 1e6,
+  maxItems: 1e4,
+  maxTotal: 4e6,
   maxDepth: 64,
   extraPatterns: [[CONNECTION_SHAPE, MASKED]]
 });
