@@ -1,0 +1,122 @@
+# Hooks and masking
+
+A hook is a small function that runs **around** a tool call. It can make the call stricter (refuse it, ask a person, replace what is allowed to change at that stage). It can never loosen anything: the origin check, the pairing code, the person's approval in the page and the relay's own checks run as before and are not hooks.
+
+Two parts, one package, no dependencies, no Node or DOM types:
+
+| | |
+|---|---|
+| `@webmcp-gate/hooks` | the hook runtime (`createHookRuntime`), `runHooked`, and the masker (`createMasker`). ESM, `sideEffects: false`. |
+| `@webmcp-gate/hooks/mask` | the masker alone (smaller import). |
+
+The relay uses both. A web app can use them too (see [Use in a page](#use-in-a-page)).
+
+## Why a new package, not a part of the client
+
+The relay (server) has to use the same code, and it must not depend on the page-side client. A separate package with no dependencies is used by both. The client keeps its own size. The subpath `./mask` lets a page take only the masker.
+
+## Stages
+
+| Stage | When in the relay | Can |
+|---|---|---|
+| `session-start` | a tab connected, before it is welcomed | observe |
+| `tool-register` | the tab sent its tool list (once per tool) | refuse = hide that tool |
+| `pre-call` | `read` / `call` arrived | refuse, ask a person (`approve`), change the input |
+| `pre-approval` | before the person is asked (pairing, or a hook's `approve`) | refuse, change the question |
+| `post-approval` | the person said yes | refuse |
+| `pre-execute` | just before the call is sent to the tab (inside the ordering lane) | refuse, change the input |
+| `post-execute` | the tab answered | refuse (withhold), replace the result |
+| `on-refuse` | something refused | observe |
+| `on-error` | the call failed | observe |
+| `on-handover` | a call was handed to the person (hosts that do this) | observe |
+| `session-end` | the tab left | observe |
+
+Stages are not forced: a hook for a stage the host never reaches simply never runs. Observe-only stages ignore what a hook returns.
+
+## Rules the runtime keeps
+
+1. **User hooks are isolated.** One that throws or runs past `timeoutMs` (2 s) is skipped and recorded. The call goes on.
+2. **Core hooks are fail-closed.** If one throws, the call is refused (or what its `failure` says). A core hook cannot be switched off, removed or put behind by `last`. Asking to is refused and recorded.
+3. A hook runs by `priority` (lower first, default 100), then by registration order. Core hooks marked `last` run at the end of their stage.
+4. The record (`status().recent`) is masked before it is stored.
+
+## Masking
+
+One function family, on for every relay and not configurable:
+
+| Where | What is masked |
+|---|---|
+| tool results (`post-execute`, core hook `gate.mask-result`) | every string in the value |
+| errors | the whole error text |
+| approval texts (`pre-approval`, core hook `gate.mask-approval`) | the question shown to the person |
+| connection strings `wgate1.…` / `wgates1.…` / `wgatep1.…` | everywhere **except** `status.connection` and `copy_connection`, which exist to hand it to the person |
+| relay log (stderr), `check` output | every line |
+| the hook record and status | every entry |
+
+What the masker hides (`createMasker`, same rules in the CMS):
+
+| Shape | Example |
+|---|---|
+| JWT | `eyJ….….…` |
+| `Bearer …`, `Authorization: …`, `Cookie:` / `Set-Cookie:` | whole header value |
+| `key=value`, `key: value` where the key holds `token`, `jwt`, `authorization`, `secret`, `pass`/`password`/`passwd`, `pwd`, `api_key`, `credential`, `session_id`, `jsessionid` | `?token=…`, `#access_token=…`, `refreshToken=…`, any key length |
+| the same key with a quoted value | `token="a b c"` (up to the closing quote; an unclosed quote hides the rest) |
+| JSON pairs and `["key","value"]` pairs | any depth, any key length |
+| percent-encoded and multiply-encoded forms | `token%3D…`, `token%253D…` |
+| broken `%XX` plus a secret word anywhere | **the whole text** is hidden (the two readings of the text may disagree) |
+| values over 50,000 chars | handled in windows. A window never cuts a key from its value, and a string opened in one window is closed in the next |
+
+If masking itself throws, the whole value is hidden (`maskValueSafe` / `maskTextSafe`). Strings are not cut to a length by the relay's masker; cutting is `maxResultChars`'s job. `createMasker({ maxText, maxItems, maxDepth, … })` clips for hosts that want it.
+
+## Writing a hook
+
+Hooks come from the config file, and **only if the config is trusted** (`webmcp-gate trust`). An environment variable cannot add one. A changed config file has to be trusted again like any other change.
+
+Declarative rules (no code):
+
+```js
+export default {
+    hooks: {
+        rules: [
+            { name: "no-writes", stage: "pre-call", match: { effect: ["write", "delete"] }, action: "refuse", reason: "read only here" },
+            { name: "watch-admin", stage: "pre-call", match: { tool: "app.admin.*" }, action: "audit" },
+            { name: "hide-debug", stage: "tool-register", match: { tool: "app.debug.*" }, action: "hide" },
+        ],
+        disable: ["config:watch-admin"], // switches off a user hook by name; a core hook can't be named here
+    },
+};
+```
+
+In code:
+
+```js
+export default {
+    registerHooks(hooks, { refuse, approve, replace, mask }) {
+        hooks.register({
+            name: "ask-before-save", stage: "pre-call", match: { tool: "app.save*" },
+            run: ({ input }) => approve(`Save ${mask.text(JSON.stringify(input))}?`), // a person answers by MCP elicitation; no form support = refused
+        });
+        hooks.register({ name: "no-prod", stage: "pre-call", when: ({ tab }) => tab?.origin === "https://prod.example", run: () => refuse("not on prod") });
+    },
+};
+```
+
+`approve` is only for `pre-call`. The person's answer comes from the agent's MCP host (an elicitation form). A host without form support gives "no", so a hook that asks can only make a call stricter.
+
+Match fields: `tool` (name or list, `*` wildcard), `effect` (`read`, `write`, `delete`, `deploy`), `kind`, `brand`. The relay sets `effect` to `read` only when the tab tool says `readOnlyHint: true`, otherwise `write`.
+
+`status` shows the hooks that are in force, their call and error counts and the last records.
+
+## Use in a page
+
+```ts
+import { createHookRuntime, runHooked } from "@webmcp-gate/hooks";
+import { createMasker } from "@webmcp-gate/hooks/mask";
+
+const masker = createMasker({ mask: "[masked]" });
+const hooks = createHookRuntime({ mask: (v) => masker.maskValueSafe(v) });
+hooks.registerCore({ name: "my.mask", stage: "post-execute", last: true, run: ({ result }) => ({ action: "replace", result: masker.maskValueSafe(result) }) });
+const value = await runHooked(hooks, { tool: { name: "api.x", kind: "api", effect: "read" }, input, approve: askPerson, execute: () => run(input) });
+```
+
+`runHooked` is for hosts without a queue of their own. A host that has one (as the relay does) calls `hooks.run(stage, context)` at each point itself.

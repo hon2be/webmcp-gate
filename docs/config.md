@@ -23,6 +23,8 @@ Unknown keys are an error, so a typo doesn't silently do nothing. A problem in t
 | `extras.attachFile` | `{ dir, allowedTypes?, maxMb? }` | off | Turns on `attach_file`, see below. Without `dir` the tool is **not registered** |
 | `extras.a2ui` | boolean | off | Turns on `a2ui_render` and `a2ui_events`, see [A2UI](a2ui.md) |
 | `tools` | `(server, bridge, z) => void` | none | Registers your own MCP tools |
+| `hooks` | `{ rules?, disable? }` | none | Declarative hook rules (`refuse`, `audit`, `hide`) and names of user hooks to switch off. At most 200 rules. Core hooks (masking) can't be switched off. See [hooks.md](hooks.md) |
+| `registerHooks` | `(hooks, helpers) => void` | none | Registers your own hooks in code. Like `tools`, it exists only in a trusted config. See [hooks.md](hooks.md) |
 
 ## `tools(server, bridge, z)`
 

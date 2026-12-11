@@ -144,12 +144,13 @@ npx -y @webmcp-gate/server@0.1.0 install codex --origin https://app.example.com 
 - 탭 여러 개와 에이전트 세션 여러 개를 동시에 연결할 수 있습니다. 연결마다 사람이 코드를 붙여넣어야 하고, 한 중계에 탭이 여럿이면 호출할 때 어느 탭인지(`tab`) 정해야 합니다.
 - `attach_file`은 폴더를 지정해야 켜지고, 그 폴더 밖은 읽지 않습니다.
 - 설정은 `trust` 뒤에만, 파일 하나로 실행됩니다.
+- 결과 · 오류 · 로그 · 승인 문구에서 토큰과 비밀값은 언제나 가려집니다. 훅은 호출을 더 엄격하게만 만들 수 있습니다. [docs/hooks.md](docs/hooks.md)(영문)
 
 자세한 내용과 한계는 [docs/security.md](docs/security.md)(영문)에 있습니다.
 
 ## 더 보기
 
-[자주 묻는 질문](docs/faq.md)(영문) · [확인한 것](docs/status.md) · [비슷한 프로젝트](docs/related-work.md) · [로드맵](docs/roadmap.md) · [구조](docs/architecture.md) · [플러그인](docs/plugins.md) · [개인정보](docs/privacy.md) (모두 영문)
+[자주 묻는 질문](docs/faq.md)(영문) · [확인한 것](docs/status.md) · [비슷한 프로젝트](docs/related-work.md) · [로드맵](docs/roadmap.md) · [구조](docs/architecture.md) · [훅과 마스킹](docs/hooks.md) · [플러그인](docs/plugins.md) · [개인정보](docs/privacy.md) (모두 영문)
 
 ## 개발
 
