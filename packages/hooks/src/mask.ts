@@ -112,10 +112,13 @@ export function createMasker(options: MaskOptions = {}): Masker {
             let depth = 0;
             for (let i = start; i < text.length; i += 1) {
                 const char = text[i];
-                const inner = char === '"' || char === "\\" ? quoteTokenAt(text, i) : "";
+                // any kind of quote opens a string here; one that never closes hides the rest (fail-closed)
+                const inner = char === '"' || char === "'" || char === "\\" ? quoteTokenAt(text, i) : "";
                 if (inner) {
-                    const close = stringEnd(text, i + inner.length, '"', inner.length - 1);
-                    if (close < 0) return { end: text.length, wrap: "", open: true };
+                    const close = stringEnd(text, i + inner.length, inner[inner.length - 1], inner.length - 1);
+                    // a string that never closes, or is followed by something a structure does not allow (`'it's'`), cannot be paired: hide the rest
+                    const next = text[skipSpace(text, close)];
+                    if (close < 0 || (next !== undefined && !",]}:[{\\".includes(next))) return { end: text.length, wrap: "", open: true };
                     i = close - 1;
                 } else if (char === "[" || char === "{") depth += 1;
                 else if ((char === "]" || char === "}") && (depth -= 1) === 0) return { end: i + 1, wrap: "", open: false };
@@ -322,9 +325,18 @@ export function createMasker(options: MaskOptions = {}): Masker {
         return pieces.join("");
     };
 
+    /** Cuts masked text at `n`, but not through the middle of a mask word (a half `[mas` would say what was there). */
+    const safeCut = (masked: string, n: number): string => {
+        let cut = Math.max(0, Math.min(n, masked.length));
+        for (let k = 1; k < MASK.length; k += 1) {
+            if (cut - k >= 0 && masked.startsWith(MASK, cut - k)) { cut -= k; break; }
+        }
+        return masked.slice(0, cut);
+    };
+
     const maskAndClip = (text: string): string => {
         const masked = maskText(text);
-        return masked.length > maxText ? `${masked.slice(0, maxText)}…(${masked.length} chars, first ${maxText} kept)` : masked;
+        return masked.length > maxText ? `${safeCut(masked, maxText)}…(${masked.length} chars, first ${maxText} kept)` : masked;
     };
 
     const maskValue = (value: unknown): unknown => {
@@ -332,10 +344,14 @@ export function createMasker(options: MaskOptions = {}): Masker {
         let budget = maxTotal;
         const walk = (current: unknown, depth: number): unknown => {
             if (typeof current === "string") {
-                if (budget <= 0) return `…(size limit ${maxTotal} reached)`;
-                const part = current.length > budget ? current.slice(0, budget) : current;
-                budget -= current.length;
-                return maskAndClip(part) + (part.length < current.length ? `…(size limit ${maxTotal} reached)` : "");
+                // mask the whole string first, then fit the masked text to what is left: a cut never decides what the masker gets to see
+                const masked = maskAndClip(current);
+                const note = `…(size limit ${maxTotal} reached)`;
+                if (budget <= note.length) return note;
+                if (masked.length <= budget) { budget -= masked.length; return masked; }
+                const kept = safeCut(masked, budget - note.length);
+                budget = 0;
+                return kept + note;
             }
             if (typeof current === "bigint") return current.toString();
             if (typeof current === "function" || typeof current === "symbol") return undefined;
