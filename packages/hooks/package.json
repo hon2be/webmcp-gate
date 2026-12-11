@@ -1,0 +1,52 @@
+{
+    "name": "@webmcp-gate/hooks",
+    "version": "0.2.0",
+    "description": "Lifecycle hooks and a fail-closed secret masker for webmcp-gate tool calls. Runs in the browser and in Node, no dependencies",
+    "keywords": [
+        "webmcp",
+        "mcp",
+        "hooks",
+        "lifecycle",
+        "masking",
+        "redaction",
+        "agent-tools"
+    ],
+    "homepage": "https://github.com/hon2be/webmcp-gate#readme",
+    "bugs": {
+        "url": "https://github.com/hon2be/webmcp-gate/issues"
+    },
+    "license": "MIT",
+    "type": "module",
+    "sideEffects": false,
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/hon2be/webmcp-gate.git",
+        "directory": "packages/hooks"
+    },
+    "engines": {
+        "node": ">=20"
+    },
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.mjs"
+        },
+        "./mask": {
+            "types": "./dist/mask.d.ts",
+            "default": "./dist/mask.mjs"
+        }
+    },
+    "types": "./dist/index.d.ts",
+    "files": [
+        "dist",
+        "README.md",
+        "LICENSE"
+    ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "typecheck": "tsc --noEmit",
+        "build": "node build.mjs"
+    }
+}

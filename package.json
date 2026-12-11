@@ -10,7 +10,7 @@
     ],
     "scripts": {
         "typecheck": "npm run typecheck --workspaces --if-present",
-        "build": "npm run build -w @webmcp-gate/protocol && npm run build -w @webmcp-gate/client && npm run build -w @webmcp-gate/a2ui && npm run build -w @webmcp-gate/server",
+        "build": "npm run build -w @webmcp-gate/protocol && npm run build -w @webmcp-gate/hooks && npm run build -w @webmcp-gate/client && npm run build -w @webmcp-gate/a2ui && npm run build -w @webmcp-gate/server",
         "test": "npm run typecheck && npm run build && node --test test/*.test.mjs"
     },
     "devDependencies": {
