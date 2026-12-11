@@ -40,6 +40,10 @@ Stages are not forced: a hook for a stage the host never reaches simply never ru
 3. A hook runs by `priority` (lower first, default 100), then by registration order. Core hooks marked `last` run at the end of their stage.
 4. The record (`status().recent`) is masked before it is stored.
 
+## Approval is re-checked, always
+
+A person's "yes" is about one tool, one input and one tab connection. After every answer the runner (`runHooked`) and the relay give everything that was waiting one turn, then check again: the call was not cancelled, the tab is still the same connected tab, and the tool (as the page described it), the input and whatever the host calls the target (`stamp`) read the same as before the question. If any of it moved, the call is refused with a reason and nothing is sent. This is code in the runner and the relay, not a hook, so no hook can switch it off or weaken it; `post-approval` hooks run between two such checks. The relay checks once more right before the tab is told, because an ordered call may have waited in its lane. A hook that changed the input is judged on the changed input.
+
 ## Masking
 
 One function family, on for every relay and not configurable:
