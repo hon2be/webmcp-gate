@@ -20,6 +20,8 @@ export interface MaskOptions {
     maxItems?: number;
     /** Objects nested deeper than this are replaced by `[…]`. Default 12. */
     maxDepth?: number;
+    /** All strings of one `maskValue` together may be this long; what comes after is replaced by a note. Default `Infinity`. */
+    maxTotal?: number;
     /** A string longer than this is masked in windows of this size, so the cost never grows faster than the input. Default 50000. */
     hardLimit?: number;
     /** More key words to treat as secrets, matched inside key names (for example `pairing`). */
@@ -49,8 +51,6 @@ const BASE_KEYWORDS = ["token", "jwt", "authorization", "secret", "pass(?:word|w
 const BASE_SECRET_KEY = "(pass(word|wd)?|pwd|token|secret|jwt|authorization|cookie|api[_-]?key|credential|bearer|session[_-]?id|jsessionid)";
 
 const escapeWord = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const isKeyChar = (char: string | undefined): boolean => char !== undefined && /[A-Za-z0-9_-]/.test(char);
-const isBlank = (char: string | undefined): boolean => char === " " || char === "\t";
 
 export function createMasker(options: MaskOptions = {}): Masker {
     const MASK = options.mask ?? "[masked]";
@@ -58,6 +58,7 @@ export function createMasker(options: MaskOptions = {}): Masker {
     const maxItems = options.maxItems ?? 200;
     const maxDepth = options.maxDepth ?? 12;
     const hardLimit = options.hardLimit ?? 50_000;
+    const maxTotal = options.maxTotal ?? Infinity;
     const extra = (options.extraKeywords ?? []).map(escapeWord);
     const KEYWORD = `(?:${[...BASE_KEYWORDS, ...extra].join("|")})`;
     const SECRET_KEY = new RegExp(extra.length ? `(${[BASE_SECRET_KEY.slice(1, -1), ...extra].join("|")})` : BASE_SECRET_KEY, "i");
@@ -65,123 +66,147 @@ export function createMasker(options: MaskOptions = {}): Masker {
     const keywordGlobal = new RegExp(KEYWORD, "gi");
     const extraPatterns = options.extraPatterns ?? [];
 
-    /** Masks a quoted JSON value or a bare one, starting at `from`. Returns where the value ends, and whether a quote was left open. */
-    const jsonValueEnd = (text: string, from: number): { end: number; open: boolean } => {
-        if (text[from] === '"') {
-            let i = from + 1;
-            while (i < text.length) {
-                if (text[i] === "\\") i += 2;
-                else if (text[i] === '"') return { end: i + 1, open: false };
-                else i += 1;
-            }
-            return { end: text.length, open: true };
+    /** A secret shape the single pass cares about. Text without any of them (and without a long blob) is returned as it is. */
+    const SHAPE = new RegExp(`${KEYWORD}|eyJ|bearer|cookie|authorization|%3[da]|[A-Za-z0-9_-]{32}`, "i");
+    const VALUE_END = /[&\s"';,#}\]]/;
+    const ENCODED_VALUE_END = /^(%26|%23|%3B|%2C|%22|%27)/i;
+    /** A long run of base64url or hex hides even without a key (it may be a secret nobody named). */
+    const LONG_BLOB = /[A-Za-z0-9_-]{32,}/g;
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    /** What stands before a value that names a thing, not a secret: `"id": `, `userId=`, `uuid:` … Those are shown (a person has to see what a call is about). */
+    const ID_KEY_BEFORE = /(?:^|[^A-Za-z0-9])[A-Za-z0-9_.-]*(?:[a-z]Id|_id|-id|\bid|uuid|guid)[\\"'\s]*(?:[:=]|%3[da])[\\"'\s]*$/;
+
+    /** The backslashes and the quote at `i` (`\\\"`), or "" when there is none. A quote with backslashes before it is one delimiter, not a quote inside a string. */
+    const quoteTokenAt = (text: string, i: number): string => {
+        let j = i;
+        while (text[j] === "\\") j += 1;
+        return text[j] === '"' || text[j] === "'" ? text.slice(i, j + 1) : "";
+    };
+
+    /**
+     * Where the string that starts after its opening token ends (the index after the closing token), or -1 when it never closes.
+     * `slashes` is the number of backslashes in the opening token. A quote closes it only if exactly that many backslashes stand right
+     * before it, so a quote of another nesting depth is part of the string. With no backslashes it is plain JSON: `\\` and `\"` are escapes.
+     */
+    const stringEnd = (text: string, from: number, quote: string, slashes: number): number => {
+        for (let i = from; i < text.length; i += 1) {
+            const char = text[i];
+            if (char === "\\") {
+                let j = i;
+                while (text[j] === "\\") j += 1;
+                if (text[j] === quote && (slashes > 0 ? j - i === slashes : (j - i) % 2 === 0)) return j + 1;
+                i = j;
+            } else if (char === quote && slashes === 0) return i + 1;
         }
+        return -1;
+    };
+
+    /** Where the value that starts at `start` ends, and the quote that wraps it. Whatever cannot be told ends at the end of the text (hidden, never shown). */
+    const valueEnd = (text: string, start: number): { end: number; wrap: string; open: boolean } => {
+        const token = quoteTokenAt(text, start);
+        if (token) {
+            const close = stringEnd(text, start + token.length, token[token.length - 1], token.length - 1);
+            return { end: close < 0 ? text.length : close, wrap: token, open: close < 0 };
+        }
+        if (text[start] === "[" || text[start] === "{") {
+            let depth = 0;
+            for (let i = start; i < text.length; i += 1) {
+                const char = text[i];
+                const inner = char === '"' || char === "\\" ? quoteTokenAt(text, i) : "";
+                if (inner) {
+                    const close = stringEnd(text, i + inner.length, '"', inner.length - 1);
+                    if (close < 0) return { end: text.length, wrap: "", open: true };
+                    i = close - 1;
+                } else if (char === "[" || char === "{") depth += 1;
+                else if ((char === "]" || char === "}") && (depth -= 1) === 0) return { end: i + 1, wrap: "", open: false };
+            }
+            return { end: text.length, wrap: "", open: true };
+        }
+        let i = start;
+        while (i < text.length && !VALUE_END.test(text[i]) && !(text[i] === "%" && ENCODED_VALUE_END.test(text.slice(i, i + 3)))) i += 1;
+        return { end: i, wrap: "", open: false };
+    };
+
+    const skipSpace = (text: string, from: number): number => {
         let i = from;
-        while (i < text.length && !/[,}\]\s]/.test(text[i])) i += 1;
-        return { end: i, open: false };
+        while (i < text.length && /\s/.test(text[i])) i += 1;
+        return i;
     };
 
     /**
-     * `"...secret key...": value` and `["...secret key...", "value"]`.
-     * It walks the quoted strings once, so a key name of any length is seen and the cost stays linear.
+     * One pass over the words of the text. A word that holds a secret word is a key: what follows `=`, `:`, `%3D`, or a comma in a pair
+     * array is its value, and it is hidden to the end of that value (a number, a string with any depth of escaping, a whole array or object).
+     * A JWT and a long blob are hidden wherever they stand. The cost is linear: a hidden value is not read again.
      */
-    const maskJson = (text: string): { text: string; open: boolean } => {
-        const strings = /"(?:[^"\\]|\\.)*"/g;
-        let out = "";
+    const maskTokens = (text: string): { text: string; open: boolean } => {
+        const out: string[] = [];
         let last = 0;
         let open = false;
+        let quote = -1;
+        const nextQuote = (from: number): number => {
+            if (quote < from) { quote = text.indexOf('"', from); if (quote < 0) quote = Infinity; }
+            return quote;
+        };
+        const words = /[\w.-]+/g;
         let match: RegExpExecArray | null;
-        while ((match = strings.exec(text))) {
-            const end = match.index + match[0].length;
-            if (!hasKeyword.test(match[0])) continue;
-            let i = end;
-            while (i < text.length && /\s/.test(text[i])) i += 1;
-            let isKey = text[i] === ":";
-            if (!isKey && text[i] === ",") {
-                // a pair written as an array: ["accessToken", "value"]
-                let before = match.index - 1;
-                while (before >= 0 && /\s/.test(text[before])) before -= 1;
-                isKey = text[before] === "[";
-            }
-            if (!isKey) continue;
-            i += 1;
-            while (i < text.length && /\s/.test(text[i])) i += 1;
-            const value = jsonValueEnd(text, i);
-            out += `${text.slice(last, i)}"${MASK}"`;
-            last = value.end;
-            open = value.open;
-            strings.lastIndex = value.end;
-        }
-        return { text: out + text.slice(last), open };
-    };
-
-    /**
-     * `key=value`, `key: value` and `key%3Dvalue` where the key holds a secret word.
-     * It finds each secret word and reads on from there, so a key of any length is handled, and it never backs up.
-     */
-    const maskPairs = (text: string): { text: string; open: boolean } => {
-        let open = false;
-        const word = new RegExp(KEYWORD, "gi");
-        let out = "";
-        let last = 0;
-        let match: RegExpExecArray | null;
-        while ((match = word.exec(text))) {
-            let i = match.index + match[0].length;
-            while (isKeyChar(text[i])) i += 1;
-            let j = i;
-            while (isBlank(text[j])) j += 1;
-            const here = text[j];
-            const encoded = /^%3[DA]/i.test(text.slice(i, i + 3));
-            let start: number;
-            let stop: RegExp;
-            if (here === "=") {
-                start = j + 1;
-                while (isBlank(text[start])) start += 1;
-                stop = /[&\s"';,#]/;
-            } else if (here === ":" && isBlank(text[j + 1])) {
-                start = j + 1;
-                while (isBlank(text[start])) start += 1;
-                stop = /[\s"',;]/;
-            } else if (encoded) {
-                start = i + 3;
-                stop = /[&\s"';,#]/;
-            } else {
-                word.lastIndex = i;
-                continue;
-            }
-            let end = start;
-            const quote = !encoded && (text[start] === '"' || text[start] === "'") ? text[start] : "";
-            if (quote) {
-                // `token="a b c"`: the value is everything up to the closing quote, and if there is none the quote is left open
-                start += 1;
-                end = start;
-                while (end < text.length && !(text[end] === quote && text[end - 1] !== "\\")) end += 1;
-                if (end >= text.length) open = true;
-            } else {
-                const limit = encoded ? Math.min(text.length, start + 2_000) : text.length;
-                while (end < limit && !stop.test(text[end])) {
-                    if (encoded && /^%(26|23|3B|2C)/i.test(text.slice(end, end + 3))) break;
-                    end += 1;
+        while ((match = words.exec(text)) !== null) {
+            const start = match.index;
+            const end = start + match[0].length;
+            if (start < last) continue;
+            const word = match[0];
+            const jwt = word.indexOf("eyJ");
+            if (jwt >= 0) {
+                const parts = word.slice(jwt).split(".");
+                if (parts.length >= 3 && parts[0].length >= 7 && parts[1].length >= 4) {
+                    out.push(text.slice(last, start + jwt), MASK);
+                    last = end;
+                    continue;
                 }
             }
-            out += `${text.slice(last, start)}${MASK}`;
-            last = end;
-            word.lastIndex = end;
+            let valueStart = -1;
+            if (hasKeyword.test(word)) {
+                if (/^%3[da]/i.test(text.slice(end, end + 3))) valueStart = skipSpace(text, end + 3);
+                else {
+                    const q = quoteTokenAt(text, end);
+                    const k = skipSpace(text, end + q.length);
+                    if (text[k] === "=" || text[k] === ":") valueStart = skipSpace(text, k + 1);
+                    else if (q && text[k] === ",") valueStart = skipSpace(text, k + 1);
+                    else if (!q && nextQuote(end) !== Infinity) {
+                        // a key name with the secret word in the middle (`"my token here":`), or a pair array `["token", "value"]`
+                        const close = nextQuote(end);
+                        const after = skipSpace(text, close + 1);
+                        if (close - end <= 400 && (text[after] === ":" || text[after] === ",")) valueStart = skipSpace(text, after + 1);
+                    }
+                }
+            }
+            if (valueStart < 0) {
+                if (word.length >= 32 && /[A-Za-z0-9_-]{32}/.test(word) && !UUID.test(word) && !ID_KEY_BEFORE.test(text.slice(Math.max(0, start - 80), start))) {
+                    out.push(text.slice(last, start), word.replace(LONG_BLOB, MASK));
+                    last = end;
+                }
+                continue;
+            }
+            const value = valueEnd(text, valueStart);
+            out.push(text.slice(last, valueStart), `${value.wrap}${MASK}${value.wrap}`);
+            last = value.end;
+            open = value.open;
+            words.lastIndex = Math.max(value.end, end);
         }
-        return { text: out + text.slice(last), open };
+        out.push(text.slice(last));
+        return { text: out.join(""), open };
     };
 
     /** One pass of every rule, in order. `open` says that a quoted value was cut by the end of the text. */
     const maskOnce = (text: string): { text: string; open: boolean } => {
-        let next = text
-            .replace(/eyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]*/g, MASK)
-            .replace(/(Bearer\s+)[^\s"',;]+/gi, `$1${MASK}`)
-            .replace(/(authorization\s*:\s*(?:basic|digest|token)?\s*)[^\r\n"',;]+/gi, `$1${MASK}`)
-            .replace(/((?:set-)?cookie\s*:\s*)[^\r\n]*/gi, `$1${MASK}`);
+        let next = text;
+        if (SHAPE.test(next)) {
+            next = next
+                .replace(/(Bearer\s+)[^\s"',;]+/gi, `$1${MASK}`)
+                .replace(/(authorization\s*:\s*(?:basic|digest|token)?\s*)[^\r\n"',;]+/gi, `$1${MASK}`)
+                .replace(/((?:set-)?cookie\s*:\s*)[^\r\n]*/gi, `$1${MASK}`);
+        }
         for (const [pattern, replacement] of extraPatterns) next = next.replace(pattern, replacement);
-        const json = maskJson(next);
-        const pairs = maskPairs(json.text);
-        return { text: pairs.text, open: json.open || pairs.open };
+        return SHAPE.test(next) ? maskTokens(next) : { text: next, open: false };
     };
 
     /** Percent-decodes run by run: a broken run is skipped and the rest goes on. `broken` says one was seen. */
@@ -304,8 +329,14 @@ export function createMasker(options: MaskOptions = {}): Masker {
 
     const maskValue = (value: unknown): unknown => {
         const seen = new WeakSet<object>();
+        let budget = maxTotal;
         const walk = (current: unknown, depth: number): unknown => {
-            if (typeof current === "string") return maskAndClip(current);
+            if (typeof current === "string") {
+                if (budget <= 0) return `…(size limit ${maxTotal} reached)`;
+                const part = current.length > budget ? current.slice(0, budget) : current;
+                budget -= current.length;
+                return maskAndClip(part) + (part.length < current.length ? `…(size limit ${maxTotal} reached)` : "");
+            }
             if (typeof current === "bigint") return current.toString();
             if (typeof current === "function" || typeof current === "symbol") return undefined;
             if (current === null || typeof current !== "object") return current;

@@ -63,10 +63,14 @@ What the masker hides (`createMasker`, same rules in the CMS):
 | the same key with a quoted value | `token="a b c"` (up to the closing quote; an unclosed quote hides the rest) |
 | JSON pairs and `["key","value"]` pairs | any depth, any key length |
 | percent-encoded and multiply-encoded forms | `token%3D…`, `token%253D…` |
+| a run of 32+ letters, digits, `_` `-` with no key (a secret nobody named) | hidden. **Not hidden:** a UUID, and the value of an id key (`id`, `userId`, `order_id`, `uuid` …), so a person can still tell what a call is about |
+| a value of any depth after a secret key | a number, a string with any depth of escaping (a closing quote counts only with the same number of backslashes as the opening one; if unclear, the rest of the text is hidden), a whole array or object |
 | broken `%XX` plus a secret word anywhere | **the whole text** is hidden (the two readings of the text may disagree) |
 | values over 50,000 chars | handled in windows. A window never cuts a key from its value, and a string opened in one window is closed in the next |
 
-If masking itself throws, the whole value is hidden (`maskValueSafe` / `maskTextSafe`). Strings are not cut to a length by the relay's masker; cutting is `maxResultChars`'s job. `createMasker({ maxText, maxItems, maxDepth, … })` clips for hosts that want it.
+The text is edited in place, never parsed and written again, so what a person is asked to approve keeps its keys, duplicate keys, big integers and spacing. One pass, linear in the length (no backtracking).
+
+If masking itself throws, the whole value is hidden (`maskValueSafe` / `maskTextSafe`). Strings are not cut to a length by the relay's masker; cutting is `maxResultChars`'s job. `createMasker({ maxText, maxItems, maxDepth, maxTotal, hardLimit, … })` clips for hosts that want it. Past `hardLimit` a text is masked in windows and keeps its size (it is not cut).
 
 ## Writing a hook
 
