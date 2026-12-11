@@ -43802,20 +43802,40 @@ var TabLink = class {
     const pre = await this.hooks.run("pre-call", { ...base, input: input3 });
     if (pre.refused !== void 0) return stop(`The call was refused: ${pre.refused}`, input3);
     const checked = pre.input ?? input3;
+    const fingerprint = () => JSON.stringify([name, this.connected.get(tab3.id) === tab3, tab3.id, tab3.origin, tab3.kind, tab3.label, tab3.tools.get(name) ?? null, checked]);
+    const recheck = async (before) => {
+      await new Promise((resolve5) => setTimeout(resolve5, 0));
+      if (signal?.aborted) return stop("The call was cancelled while it waited for approval, so it was not sent.", checked);
+      if (this.connected.get(tab3.id) !== tab3) return stop("The tab disconnected while the call waited for approval, so it was not sent.", checked);
+      let now;
+      try {
+        now = fingerprint();
+      } catch {
+        return stop("The call could not be checked again after approval, so it was not sent.", checked);
+      }
+      if (now !== before) return stop("The tool, the tab or the input changed while the call waited for approval, so the answer no longer applies and it was not sent.", checked);
+    };
+    let approvals = 0;
     for (const question of pre.approvals ?? []) {
       const asked = await this.hooks.run("pre-approval", { ...base, input: checked, message: question });
       if (asked.refused !== void 0) return stop(`The call was refused: ${asked.refused}`, checked);
+      const before = fingerprint();
       const said = this.approver ? await this.approver(asked.message ?? question, signal).catch(() => false) : false;
       if (!said) return stop("A person did not approve this call, so it was not sent.", checked);
+      await recheck(before);
       const again = await this.hooks.run("post-approval", { ...base, input: checked });
       if (again.refused !== void 0) return stop(`The call was refused: ${again.refused}`, checked);
+      await recheck(before);
+      approvals += 1;
     }
+    const approvedAs = approvals ? fingerprint() : "";
     const send = async () => {
       const ready = await this.hooks.run("pre-execute", { ...base, input: checked });
       if (ready.refused !== void 0) {
         await this.hooks.run("on-refuse", { ...base, input: checked, reason: ready.refused });
         throw new HookRefusal(`The call was refused: ${ready.refused}. It was not sent, so it did not run.`, "pre-execute");
       }
+      if (approvals) await recheck(approvedAs);
       return this.dispatch(tab3, name, checked, signal);
     };
     let result;
@@ -43898,6 +43918,7 @@ var TabLink = class {
   /** Sends one call to the tab and waits for its answer. The time limit starts here, not when the call was queued. */
   dispatch(tab3, name, input3, signal) {
     if (Date.now() >= tab3.principal.expiresAt) return Promise.reject(new Error("Tab authorization expired."));
+    if (signal?.aborted) return Promise.reject(new Error("The call was cancelled."));
     const id = randomUUID2();
     return new Promise((resolve5, reject) => {
       const cancel = (reason) => {

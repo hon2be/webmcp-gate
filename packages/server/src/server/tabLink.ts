@@ -519,14 +519,31 @@ export class TabLink {
         const pre = await this.hooks.run("pre-call", { ...base, input });
         if (pre.refused !== undefined) return stop(`The call was refused: ${pre.refused}`, input);
         const checked = pre.input ?? input;
+        // what a person's "yes" is about: this tab (this connection of it), this tool as the page described it, this input.
+        // The relay looks again after the answer and refuses if any of it moved. It is code here, not a hook, so a hook cannot switch it off.
+        const fingerprint = (): string => JSON.stringify([name, this.connected.get(tab.id) === tab, tab.id, tab.origin, tab.kind, tab.label, tab.tools.get(name) ?? null, checked]);
+        const recheck = async (before: string): Promise<void> => {
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            if (signal?.aborted) return stop("The call was cancelled while it waited for approval, so it was not sent.", checked);
+            if (this.connected.get(tab.id) !== tab) return stop("The tab disconnected while the call waited for approval, so it was not sent.", checked);
+            let now: string;
+            try { now = fingerprint(); } catch { return stop("The call could not be checked again after approval, so it was not sent.", checked); }
+            if (now !== before) return stop("The tool, the tab or the input changed while the call waited for approval, so the answer no longer applies and it was not sent.", checked);
+        };
+        let approvals = 0;
         for (const question of pre.approvals ?? []) {
             const asked = await this.hooks.run("pre-approval", { ...base, input: checked, message: question });
             if (asked.refused !== undefined) return stop(`The call was refused: ${asked.refused}`, checked);
+            const before = fingerprint();
             const said = this.approver ? await this.approver(asked.message ?? question, signal).catch(() => false) : false;
             if (!said) return stop("A person did not approve this call, so it was not sent.", checked);
+            await recheck(before);
             const again = await this.hooks.run("post-approval", { ...base, input: checked });
             if (again.refused !== undefined) return stop(`The call was refused: ${again.refused}`, checked);
+            await recheck(before);
+            approvals += 1;
         }
+        const approvedAs = approvals ? fingerprint() : "";
         // the effect, as late as it can be: after the wait in the lane, right before the tab is told
         const send = async (): Promise<unknown> => {
             const ready = await this.hooks.run("pre-execute", { ...base, input: checked });
@@ -534,6 +551,8 @@ export class TabLink {
                 await this.hooks.run("on-refuse", { ...base, input: checked, reason: ready.refused });
                 throw new HookRefusal(`The call was refused: ${ready.refused}. It was not sent, so it did not run.`, "pre-execute");
             }
+            // an approved call may have waited in the lane for a long time: look once more right before the tab is told
+            if (approvals) await recheck(approvedAs);
             return this.dispatch(tab, name, checked, signal);
         };
         let result: unknown;
@@ -625,6 +644,8 @@ export class TabLink {
     /** Sends one call to the tab and waits for its answer. The time limit starts here, not when the call was queued. */
     private dispatch(tab: Tab, name: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
         if (Date.now() >= tab.principal.expiresAt) return Promise.reject(new Error("Tab authorization expired."));
+        // an abort that already happened fires no event later: without this a cancelled call would still be sent
+        if (signal?.aborted) return Promise.reject(new Error("The call was cancelled."));
         const id = randomUUID();
         return new Promise((resolve, reject) => {
             const cancel = (reason: string) => {
