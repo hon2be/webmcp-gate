@@ -70,15 +70,16 @@ What the masker hides (`createMasker`, same rules in the CMS):
 
 The text is edited in place, never parsed and written again, so what a person is asked to approve keeps its keys, duplicate keys, big integers and spacing. One pass, linear in the length (no backtracking).
 
-Hiding versus showing (what a person must still be able to read in an approval text):
+Hiding versus showing. The masker is conservative: a run of 32+ letters/digits/`_`/`-` is hidden unless one of the few exceptions below holds. An approval text should show **what the call is about** as separate fields (the id, the file name), each masked on its own with `maskValue`, not by letting the masker guess inside a sentence.
 
 | Text | Shown or hidden |
 |---|---|
 | value of a secret key (`token`, `password`, `api_key` …) | hidden, whatever it looks like |
-| value of an id key (`id`, `set_id`, `articleIdB`, `targetIdx`, `uuid`, `ids`) or the word after `id ` | shown at any length, also a 32-char hex. A secret word inside it is still hidden |
+| value of an id key (`id`, `set_id`, `articleIdB`, `targetIdx`, `uuid`, `ids`) **in an object given to `maskValue`**, when the whole value is one plain identifier (`A-Za-z0-9_-`, 1-64 chars, no secret word) | shown. A value with a space, a delimiter, a dot, a secret word, or longer than 64 is masked as usual. Nested objects and arrays under the key are masked as usual |
+| `id=…`, `id: …`, `"id":"…"`, `id …` inside free text | **hidden** when 32+ (the masker cannot know the key is yours; any secret word before it does not matter) |
 | UUID (8-4-4-4-12) | shown |
-| file name with an extension (`quarterly-report-final.pdf`) and path segments next to `/` | shown. Several long pieces joined by dots (`<blob>.<blob>.sig`) are not a file name |
-| a run of 32+ letters/digits/`_`/`-` with no key (hex, base64url, hash) | hidden (it may be a secret nobody named) |
+| file name: known extension (`pdf txt png jpg jpeg gif webp svg json csv xls xlsx doc docx ppt pptx hwp hwpx zip mp3 mp4 wav md html`) and a stem of title pieces (letters, up to 4 digits at the end, or a short number) | shown. One random-looking piece (`3f2b…`, `Qw3rTy9u…`) anywhere, or any other extension, hides it. A slash or a quote next to a word proves nothing |
+| a run of 32+ with no key (hex, base64url, hash) | hidden (it may be a secret nobody named) |
 | broken `%XX` with a secret word, `Bearer`, `eyJ`, `cookie`, or an encoded delimiter (`%3D %3A %3F %26 %23 %2C %3B`) | the whole text is hidden |
 | broken `%XX` with none of these | shown as it is |
 

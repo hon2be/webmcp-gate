@@ -45,9 +45,9 @@ test("what a person must recognise stays: UUIDs and id values are shown, secrets
     const uuid = "123e4567-e89b-12d3-a456-426614174000";
     const long = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2";
     assert.ok(m.maskText(`Delete item ${uuid}?`).includes(uuid));
-    assert.ok(m.maskText(`{"id":"${long}"}`).includes(long));
-    assert.ok(m.maskText(`userId=${long}`).includes(long));
-    assert.ok(m.maskText(`"orderId": "${long}"`).includes(long));
+    // ids are shown only as a field of a structure (see the next test); in free text a 32+ run is always hidden
+    assert.ok(!m.maskText(`{"id":"${long}"}`).includes(long));
+    assert.ok(!m.maskText(`userId=${long}`).includes(long));
     assert.ok(!m.maskText(`${long} alone`).includes(long));
     assert.ok(!m.maskText(`{"name":"${long}"}`).includes(long));
     assert.ok(!m.maskText(`{"id":"x","token":"${long}"}`).includes(long));
@@ -231,25 +231,59 @@ test("the size budget with several items: the last one that does not fit is cut 
     assert.ok(text.includes("short one"));
 });
 
-test("an id without hyphens, a long file name and a path stay visible; a keyless hex or base64url blob is still hidden", () => {
+test("ids are shown only as one plain value under an id key of a structure; files by a short allowlist; everything else stays hidden", () => {
     const hex = "3f2b8c1e9a4d4e6b8c1f2a7d5e9b0c13";
     for (const value of [{ id: hex }, { data: { set_id: hex } }, { articleIdB: hex }, { targetIdx: hex }, { uuid: hex }, { ids: hex }]) {
         assert.ok(JSON.stringify(m.maskValueSafe(value)).includes(hex), JSON.stringify(value));
     }
-    assert.ok(m.maskText(`id="${hex}"`).includes(hex));
-    assert.ok(m.maskText(`data.id=${hex}`).includes(hex));
-    assert.ok(m.maskText(`Delete id ${hex}?`).includes(hex));
-    assert.ok(m.maskText("file: quarterly-report-of-the-whole-school-final-version.pdf ok").includes("quarterly-report"));
-    assert.ok(m.maskText("path /uploads/aaaaaaaaaaaabbbbbbbbbbbbccccccccccccdddd/x").includes("aaaaaaaaaaaabbbb"));
-    assert.ok(!m.maskValueSafe({ name: hex }).name.includes(hex));
-    assert.ok(!m.maskText(`value ${hex} end`).includes(hex));
-    assert.ok(!m.maskText(`${"A1b2C3d4".repeat(6)} alone`).includes("A1b2C3d4A1b2"));
-    // an id key does not switch the secret rules off
+    // free text never shows a 32+ run, whatever stands before it
+    for (const text of [`id="${hex}"`, `data.id=${hex}`, `Delete id ${hex}?`, `id: ${hex}`, `set_id=${hex}`, `/uploads/${hex}/x`, `a\\"${hex}\\"`, `x/${hex}`, `${hex}\\y`]) {
+        assert.ok(!m.maskText(text).includes(hex), text);
+    }
+    // under an id key a value that is not one plain identifier is masked as usual
+    for (const bad of [`${hex} token=${S}`, `a b ${hex}`, `${hex},${hex}`, `${hex}.${hex}`, `token-${hex}`, "x".repeat(80), `Bearer ${hex}`]) {
+        const out = JSON.stringify(m.maskValueSafe({ id: bad }));
+        assert.ok(!out.includes(hex) && !out.includes(S) && !out.includes("xxxxxxxxxxxx"), bad);
+    }
+    assert.ok(!JSON.stringify(m.maskValueSafe({ id: { nested: hex } })).includes(hex));
+    assert.ok(!JSON.stringify(m.maskValueSafe({ id: [hex] })).includes(hex));
+    // a secret next to an id key is not shown just because of it
     assert.ok(!m.maskValueSafe({ id: `token=${S}` }).id.includes(S));
     assert.ok(!m.maskValueSafe({ id_token: hex }).id_token.includes(hex));
-    // two long pieces with a dot are not a file name
-    const dotted = `${"Ab1".repeat(14)}.${"Cd2".repeat(14)}.sig`;
-    assert.ok(!m.maskText(`x ${dotted} y`).includes("Ab1Ab1Ab1Ab1Ab1"));
+    assert.ok(!m.maskValueSafe({ name: hex }).name.includes(hex));
+    // file names
+    assert.ok(m.maskText("file: quarterly-report-of-the-whole-school-final-version.pdf ok").includes("quarterly-report"));
+    for (const text of [`${hex}.pdf`, `${hex}.png`, `/a/${hex}.json`, `x${"A1b2C3d4E5f6G7h8".repeat(2)}.pdf`, `report-${"Qw3rTy9uIoPaSd5f"}-final-version-of-the.pdf`, `${"ab".repeat(20)}.exe`, `${"Ab1".repeat(14)}.${"Cd2".repeat(14)}.sig`, `very-long-name-of-a-secret-looking-file-without-ext-${hex}`, `"${hex}.pdf"`, `\\"${hex}.txt\\"`]) {
+        const out = m.maskText(`n ${text} y`);
+        assert.ok(!out.includes(hex) && !out.includes("A1b2C3d4E5f6G7h8") && !out.includes("Qw3rTy9u") && !out.includes("Ab1Ab1Ab1Ab1Ab1") && !out.includes("abababababab"), text);
+    }
+    assert.ok(!m.maskText("n quarterly-report-of-the-whole-school-final-version.exe y").includes("quarterly-report"));
+    assert.ok(!m.maskText(`${"A1b2C3d4".repeat(6)} alone`).includes("A1b2C3d4A1b2"));
+});
+
+test("fuzz: names, paths, escaped quotes and id keys never show a blob (seed 20261211, 4000 cases)", () => {
+    const random = rng(FUZZ.seed);
+    const pick = (items) => items[Math.floor(random() * items.length)];
+    const alphabet = "abcdef0123456789";
+    const b64 = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+    for (let n = 0; n < 4000; n += 1) {
+        const blob = Array.from({ length: 32 + Math.floor(random() * 20) }, () => (random() < 0.5 ? pick(alphabet) : pick(b64))).join("");
+        const key = pick(["id", "setId", "article_id", "uuid", "path", "file", "name", "x"]);
+        const ext = pick(["pdf", "png", "txt", "json", "zip", "exe", "bin"]);
+        const wrap = pick(["", "/", "/a/", "\\", '\\"', '"', "'", "a/b/", "C:\\x\\"]);
+        const tail = pick(["", `.${ext}`, `-${ext}`, "/", `.${ext}/z`, `.${blob}.sig`]);
+        const shapes = [
+            `${key}=${wrap}${blob}${tail}`, `${key}: ${wrap}${blob}${tail}`, `"${key}":"${wrap}${blob}${tail}"`, `${wrap}${blob}${tail}`,
+            `id ${wrap}${blob}${tail}`, `token=x id=${wrap}${blob}${tail}`, `[${wrap}${blob}${tail}]`, `\\"${key}\\":\\"${wrap}${blob}${tail}\\"`,
+        ];
+        const text = pick(shapes);
+        const out = m.maskText(text);
+        const direct = pick(shapes) === text ? "" : "";
+        assert.ok(!out.includes(blob.slice(0, 32)), `${text} -> ${out}${direct}`);
+        const asValue = JSON.stringify(m.maskValueSafe({ [key]: `${wrap}${blob}${tail}` }));
+        const plain = /^[A-Za-z0-9_-]{1,64}$/.test(`${wrap}${blob}${tail}`);
+        if (!/^(id|setId|article_id|uuid)$/.test(key) || !plain) assert.ok(!asValue.includes(blob.slice(0, 32)), asValue);
+    }
 });
 
 test("a broken %XX with only an encoded delimiter or a secret word hides the whole text; harmless broken text stays", () => {
