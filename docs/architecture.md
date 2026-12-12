@@ -57,6 +57,14 @@ Rules the registry enforces:
 
 The wire protocol is unchanged. `packages/server/src/auth/transports/ws.ts` holds the two small translations of the page leg: how a credential is read out of the `auth` message, and how a refusal becomes a close code. Verifying is async, so the relay handles one socket's messages strictly in order.
 
+### The agent and relay trust boundary
+
+In the local setup, the MCP host starts the relay and connects to it through the child process's stdin and stdout. Access follows control of those pipes and the permissions of the OS user running the relay. The process scheme does not establish a cryptographic identity for the agent. Giving the agent a key pair would require a separate trust mechanism to verify that key.
+
+The two key pairs discussed in the WSS and per-tab pairing proposals serve the browser-facing connection. The relay presents its TLS server certificate to the browser. Each tab proves possession of its own signing key. The MCP host presents the pairing prompt to the user over the existing local MCP session.
+
+A remote MCP transport would need TLS, independent consumer authentication, and authorization for reads, calls, and uploads. The stdio process scheme is unavailable on network transports. A remote design could use client key pairs with mTLS or use a different authentication scheme, depending on how the deployment establishes identity and revokes access.
+
 ## Signatures are separate
 
 Verifying a **signed tool list** (planned, see the [roadmap](roadmap.md)) asks a different question: not "who is calling" but "is this data what its owner published". So it will be its own interface, an `Attestor`, **not** a member of the auth factory. It will return the same `Result` and `Failure` shapes (`{ ok: true, ... } | { ok: false, failure: { code, reason } }`) so the two look alike without being forced into one factory.
