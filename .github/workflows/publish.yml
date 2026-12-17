@@ -1,0 +1,51 @@
+# Publishes the four workspace packages to npm when a version tag is pushed (git tag v0.4.0 && git push origin v0.4.0).
+#
+# No npm secret is stored anywhere: npm trusts this workflow by OIDC ("Trusted Publisher"). Set it up once per package on
+# npmjs.com (Settings > Trusted Publisher > GitHub Actions): owner hon2be, repository webmcp-gate, workflow publish.yml.
+# Packages: @webmcp-gate/protocol, hooks, client, server. a2ui is not published here (it has its own version).
+# The release carries a provenance statement, so anyone can see which commit and workflow built it.
+name: Publish
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write # the OIDC token npm exchanges for a one-time publish right
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Trusted publishing needs npm 11.5.1 or newer
+      - run: npm install -g npm@latest
+      - run: npm ci
+      # the tag has to sit on a commit that is already on main, and name the version the packages carry
+      - name: Check the tag
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::tag $GITHUB_REF_NAME is not on main"; exit 1; }
+          for pkg in protocol hooks client server; do
+            have=$(node -p "require('./packages/$pkg/package.json').version")
+            [ "v$have" = "$GITHUB_REF_NAME" ] || { echo "::error::packages/$pkg is $have, the tag is $GITHUB_REF_NAME"; exit 1; }
+          done
+      - run: npm test
+      - run: git diff --exit-code -- plugins
+      # order matters: a package comes after the ones it depends on. A version that is already on npm is skipped, so a failed run can be re-run.
+      - name: Publish
+        run: |
+          for pkg in protocol hooks client server; do
+            name="@webmcp-gate/$pkg"
+            version=$(node -p "require('./packages/$pkg/package.json').version")
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already on npm, skipped"
+            else
+              npm publish -w "$name" --access public --provenance
+            fi
+          done
