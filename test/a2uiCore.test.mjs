@@ -159,6 +159,11 @@ describe("catalog functions", () => {
         assert.equal(run(call("numeric", { value: "x" , min: 1 }), data), false);
         assert.equal(run(call("email", { value: "a@b.co" }), data), true);
         assert.equal(run(call("email", { value: "a@b" }), data), false);
+        for (const bad of ["a@b..c", "@b.co", "a@@b.co", "a b@c.co", "a@b.", "a@.b", "!@" + "!.".repeat(120)]) {
+            assert.equal(run(call("email", { value: bad }), data), false, bad);
+        }
+        assert.equal(run(call("email", { value: "a.b@c.d.example" }), data), true);
+        assert.equal(run(call("email", { value: `a@${"b".repeat(260)}.co` }), data), false, "longer than 254");
         assert.equal(run(call("regex", { value: "ab12", pattern: "^[a-z]+\\d+$" }), data), true);
     });
 
@@ -171,13 +176,13 @@ describe("catalog functions", () => {
 
     it("refuses patterns that can run for a very long time, and still runs ordinary ones", () => {
         const hang = "a".repeat(30) + "!";
-        for (const pattern of ["^(a+)+$", "^(a*)*$", "^(a|a)*$", "^(a|aa)+$", "^((a+)b)*$", "^(?:a+){2,}$", "^(a+){2,5}$", "^a*a*a*a*$", "^((a|a))*$", "^((a+))+$", "^(a?){30}a{30}$", "^(a|b?)+$", "^a{1,1000}a{1,1000}a{1,1000}a{1,1000}$", "^a?a?a?a?a?a?a?a{7}$", "^" + "(a|a)".repeat(30) + "$"]) {
+        for (const pattern of ["^(a+)+$", "^(a*)*$", "^(a|a)*$", "^(a|aa)+$", "^((a+)b)*$", "^(?:a+){2,}$", "^(a+){2,5}$", "^a*a*a*a*$", "^((a|a))*$", "^((a+))+$", "^(a?){30}a{30}$", "^(a|b?)+$", "^a{1,1000}a{1,1000}a{1,1000}a{1,1000}$", "^a?a?a?a?a?a?a?a{7}$", "^" + "(a|a)".repeat(30) + "$", "^\\w+\\s+\\w+\\s+\\w+$"]) {
             const started = Date.now();
             assert.throws(() => run(call("regex", { value: hang, pattern }), data), /repeat|choice|changing length|open-ended/, pattern);
             assert.ok(Date.now() - started < 500, `${pattern} must be refused, not run`);
         }
         for (const [pattern, value, expected] of [
-            ["^[a-z]+@[a-z]+\\.[a-z]{2,}$", "ann@site.kr", true],
+            ["^[a-z]+@site\\.[a-z]{2,}$", "ann@site.kr", true],
             ["^(?:010|011)-\\d{3,4}-\\d{4}$", "010-1234-5678", true],
             ["^(ab)?c+$", "abccc", true],
             ["^\\d{2,3}-\\d{3,4}-\\d{4}$", "02-123-4567", true],
@@ -186,7 +191,7 @@ describe("catalog functions", () => {
             ["^(a|b)$", "b", true],
             ["^(010|011|016|017|018|019)-\\d{4}$", "016-1234", true],
         ]) assert.equal(run(call("regex", { value, pattern }), data), expected, pattern);
-        assert.equal(run(call("regex", { value: "a".repeat(1001), pattern: "^a+$" }), data), false, "a very long text does not match, it is not scanned");
+        assert.equal(run(call("regex", { value: "a".repeat(501), pattern: "^a+$" }), data), false, "a very long text does not match, it is not scanned");
     });
 
     it("combines booleans and counts from the list item", () => {
@@ -314,6 +319,20 @@ describe("A2uiStore", () => {
         store.apply(form());
         store.apply([agent.createSurface("quiet", [ui.Text("root", { text: "x" })], { dataModel: { secret: 1 } })]);
         assert.deepEqual(store.rendererDataModel(), { version: "1.0", surfaces: { form: { form: { name: "Ann" } } } });
+    });
+
+    it("sends the data model with a press, as it was then, and never for what is only typed", () => {
+        const store = new A2uiStore();
+        store.apply(form());
+        store.setData("form", ["form", "name"], "typed, not sent");
+        assert.deepEqual(store.eventsAfter(0).events, [], "typing alone tells the agent nothing");
+        store.dispatchAction("form", "send", store.surface("form").components.get("send").action);
+        store.setData("form", ["form", "name"], "typed after");
+        const [pressed] = store.eventsAfter(0).events;
+        assert.deepEqual(pressed.dataModel, { version: "1.0", surfaces: { form: { form: { name: "typed, not sent" } } } });
+        store.apply([agent.createSurface("quiet", [ui.Text("root", { text: "x" })], { dataModel: { secret: 1 } })]);
+        store.dispatchAction("quiet", "root", { event: { name: "go" } });
+        assert.equal(store.eventsAfter(pressed.seq).events[0]?.dataModel, undefined, "a surface that did not ask sends nothing");
     });
 
     it("waits for an event, wakes on it, and stops when asked", async () => {

@@ -38,7 +38,7 @@ Without `extras.a2ui` the two relay tools do not exist. A page that did not call
 
 The description of `a2ui_render` carries a short guide to the format (flat component list, `root`, bindings, `formatString`), so the agent needs nothing else.
 
-Events are `action` (button press with its `context`, resolved from bindings), `callAgentFunction` and `error`. For a surface created with `sendDataModel: true` the form values come along as `rendererDataModel`.
+Events are `action` (button press with its `context`, resolved from bindings), `callAgentFunction` and `error`. For a surface created with `sendDataModel: true` an `action` event carries `rendererDataModel`: the surface's data as it was when the button was pressed. Values a person typed and did not send with a press are never handed to the agent, and `a2ui_render` does not return the data either.
 
 ## Agent-side builders
 
@@ -59,7 +59,7 @@ createSurface("form", [
 
 ## Page-side renderer
 
-`registerA2ui(host, options)` creates the store, draws the basic catalog (18 components, 14 functions) into `container`, and registers `a2ui.apply`, `a2ui.events` and `a2ui.describe`. Options: `container`, `icons`, `urlPolicy`, `injectStyles`, `signal`, plus store limits (`maxSurfaces` 16, `eventLimit` 500).
+`registerA2ui(host, options)` creates the store, draws the basic catalog (18 components, 14 functions) into `container`, and registers `a2ui.apply`, `a2ui.events` and `a2ui.describe`. Options: `container`, `icons`, `urlPolicy`, `allowedOrigins`, `injectStyles`, `signal`, plus store limits (`maxSurfaces` 16, `eventLimit` 500).
 
 Without `container` nothing is drawn but the store works, so a page that draws with its own components can read `a2ui.store` (`A2uiStore`) and render itself.
 
@@ -68,7 +68,9 @@ Without `container` nothing is drawn but the store works, so a page that draws w
 The agent is not trusted, so the renderer is strict.
 
 - Text goes in with `textContent` only. No HTML from the agent is ever parsed.
-- URLs must be `http`/`https` (`data:image/*` only for pictures). `openUrl` runs only from a real user activation.
+- Media loads only from the page's own origin (and `data:image/*` for pictures), plus the origins in `allowedOrigins`, or whatever `urlPolicy` allows. A URL is a request the agent can aim at any host, carrying text a person typed, so the page names the hosts it trusts.
+- A surface keeps at most 5,000 components alive, lists inside lists included, and a list that is redrawn gives its share back first. What does not fit shows as an empty placeholder.
+- A `regex` pattern may have at most 2 open-ended or wide repeats and 6 parts of changing length, the text it checks at most 500 characters. `openUrl` runs only from a real user activation.
 - `svgPath` icons are checked against a whitelist of characters.
 - JSON Pointers cannot reach `__proto__`, `constructor` or `prototype`.
 - One bad message does not stop the others: each is applied alone and failures are reported back.

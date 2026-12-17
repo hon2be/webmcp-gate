@@ -11,7 +11,7 @@
  * read by sequence number and kept (not removed when read), so a reply that never arrived can be asked for again.
  */
 import { AGENT_GUIDE, BASIC_COMPONENTS, BASIC_ICONS, BASIC_FUNCTIONS } from "../catalog.ts";
-import { A2UI_VERSION, type RendererDataModel } from "../types.ts";
+import { A2UI_VERSION } from "../types.ts";
 import { TAB_TOOLS } from "../index.ts";
 import type { A2uiStore } from "./store.ts";
 
@@ -50,8 +50,6 @@ export function createA2uiTabTools(store: A2uiStore, options: TabToolOptions = {
             async execute(input) {
                 const report = store.apply(input.messages);
                 const result: Record<string, unknown> = { applied: report.applied, errors: report.errors, warnings: report.warnings, surfaces: report.surfaces };
-                const rendererDataModel = store.rendererDataModel();
-                if (rendererDataModel) result.rendererDataModel = rendererDataModel;
                 return report.errors.length
                     ? { ok: false, error: `${report.errors.length} message problem(s), ${report.applied} applied. See result.errors.`, result }
                     : { ok: true, result };
@@ -73,14 +71,15 @@ export function createA2uiTabTools(store: A2uiStore, options: TabToolOptions = {
                 const after = whole(input.after, 0, 0, Number.MAX_SAFE_INTEGER);
                 const wait = whole(input.waitMs, 0, 0, maxWait);
                 const { events, next } = await store.waitForEvents(after, wait, signal, whole(input.limit, 100, 1, 100));
-                const result: { events: Array<{ seq: number } & Record<string, unknown>>; next: number; rendererDataModel?: RendererDataModel } = {
-                    // the envelope is the spec's renderer-to-agent message, with the sequence number beside it
-                    events: events.map(({ seq, message }) => ({ seq, ...message })),
-                    next,
+                return {
+                    ok: true,
+                    result: {
+                        // the envelope is the spec's renderer-to-agent message, with the sequence number beside it.
+                        // A surface that asked for sendDataModel adds its data as of the press, to that action only
+                        events: events.map(({ seq, message, dataModel }) => ({ seq, ...message, ...(dataModel ? { rendererDataModel: dataModel } : {}) })),
+                        next,
+                    },
                 };
-                const model = store.rendererDataModel();
-                if (model) result.rendererDataModel = model;
-                return { ok: true, result };
             },
         },
         {

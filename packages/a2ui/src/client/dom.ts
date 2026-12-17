@@ -20,8 +20,14 @@ export interface MountOptions {
     store: A2uiStore;
     /** Names → text for the `Icon` component. Overrides the built-in glyphs. */
     icons?: Record<string, string>;
-    /** Decides whether a URL may be loaded. Return the URL to use, or `null` to refuse. Default: http(s), plus `data:image/` for pictures. */
+    /** Decides whether a URL may be loaded. Return the URL to use, or `null` to refuse. Replaces the default rule below. */
     urlPolicy?: (url: string, kind: "image" | "video" | "audio" | "poster") => string | null;
+    /**
+     * Other origins media may load from, like `["https://cdn.example.com"]`. By default only this page's own origin loads
+     * (and `data:image/` for pictures): a URL is a request the agent can aim at any host, with text a person typed in
+     * the address, so a page opens the hosts it trusts. Ignored when `urlPolicy` is set.
+     */
+    allowedOrigins?: readonly string[];
     /** Add the default stylesheet once. Default: true. Turn off to style `.a2ui-*` yourself. */
     injectStyles?: boolean;
 }
@@ -34,6 +40,7 @@ export interface Mounted {
 
 const MAX_DEPTH = 48;
 const MAX_ITEMS = 500;
+const MAX_NODES = 5_000; // components one draw may make, however many lists hold lists
 const STYLE_ID = "a2ui-styles";
 
 /** The effects of one drawn subtree. Running re-reads every value in it, disposing drops them. */
@@ -41,6 +48,10 @@ class Scope {
     private readonly effects: Array<() => void> = [];
     private readonly children = new Set<Scope>();
     private disposed = false;
+    /** Components drawn under this scope itself (not its children), so dropping it can give them back to the surface's count. */
+    nodes = 0;
+
+    constructor(private readonly parent?: Scope) {}
 
     watch(effect: () => void): void {
         effect();
@@ -48,7 +59,7 @@ class Scope {
     }
 
     child(): Scope {
-        const scope = new Scope();
+        const scope = new Scope(this);
         this.children.add(scope);
         return scope;
     }
@@ -59,11 +70,17 @@ class Scope {
         for (const scope of [...this.children]) scope.run();
     }
 
-    dispose(): void {
+    /** Drops every effect below, and returns how many components that frees. */
+    dispose(): number {
+        if (this.disposed) return 0;
         this.disposed = true;
         this.effects.length = 0;
-        for (const scope of this.children) scope.dispose();
+        let freed = this.nodes;
+        this.nodes = 0;
+        for (const scope of this.children) freed += scope.dispose();
         this.children.clear();
+        this.parent?.children.delete(this);
+        return freed;
     }
 }
 
@@ -77,6 +94,8 @@ interface Ctx {
     parent?: string;
     depth: number;
     trail: ReadonlySet<string>;
+    /** The components alive on this surface. Every draw and redraw adds to it and every list that is cleared gives its share back, so nothing resets it. */
+    live: { count: number };
     options: MountOptions;
 }
 
@@ -112,7 +131,10 @@ function safeUrl(ctx: Ctx, url: unknown, kind: "image" | "video" | "audio" | "po
     if (ctx.options.urlPolicy) return ctx.options.urlPolicy(raw, kind);
     try {
         const parsed = new URL(raw, ctx.doc.baseURI);
-        if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.href;
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+            const own = new URL(ctx.doc.baseURI).origin;
+            return parsed.origin === own || ctx.options.allowedOrigins?.includes(parsed.origin) ? parsed.href : null;
+        }
         if (parsed.protocol === "data:" && (kind === "image" || kind === "poster") && /^data:image\//i.test(raw)) return raw;
     } catch {
         return null;
@@ -195,6 +217,9 @@ const ALIGN: Record<string, string> = { start: "flex-start", end: "flex-end", ce
 
 function child(id: string, ctx: Ctx, parent: string | undefined, base = ctx.base, index = ctx.index, scope = ctx.scope): HTMLElement {
     if (ctx.depth >= MAX_DEPTH || ctx.trail.has(id)) return placeholder(ctx, id, ctx.trail.has(id) ? "loop" : "too deep");
+    if (ctx.live.count >= MAX_NODES) return placeholder(ctx, id, "too many components");
+    ctx.live.count += 1;
+    scope.nodes += 1;
     const component = ctx.surface.components.get(id);
     if (!component) return placeholder(ctx, id, "not defined");
     const render = RENDERERS[component.component];
@@ -243,10 +268,17 @@ function children(list: unknown, ctx: Ctx, into: HTMLElement, parent: string): v
         const count = Array.isArray(items) ? Math.min(items.length, MAX_ITEMS) : 0;
         if (count === length) return;
         length = count;
-        drawn?.dispose();
+        if (drawn) ctx.live.count -= drawn.dispose();
         into.replaceChildren();
         drawn = ctx.scope.child();
-        for (let i = 0; i < count; i += 1) into.appendChild(child(componentId, ctx, parent, [...tokens, String(i)], i, drawn));
+        for (let i = 0; i < count; i += 1) {
+            const item = child(componentId, ctx, parent, [...tokens, String(i)], i, drawn);
+            into.appendChild(item);
+            if (ctx.live.count >= MAX_NODES) { // what is left would only be placeholders, so one stands for all of it
+                if (i < count - 1) into.appendChild(placeholder(ctx, componentId, "too many components"));
+                break;
+            }
+        }
     });
 }
 
@@ -672,7 +704,7 @@ export function mountSurfaces(options: MountOptions): Mounted {
         host.scope = new Scope();
         host.node.replaceChildren();
         if (!surface.components.has("root")) return;
-        const ctx: Ctx = { store, surface, doc, scope: host.scope, base: [], depth: 0, trail: new Set(), options };
+        const ctx: Ctx = { store, surface, doc, scope: host.scope, base: [], depth: 0, trail: new Set(), live: { count: 0 }, options };
         host.node.appendChild(child("root", ctx, undefined));
     };
 

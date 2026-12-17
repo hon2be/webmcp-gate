@@ -33,6 +33,7 @@ export interface RegisterOptions extends StoreOptions, TabToolOptions {
     container?: HTMLElement;
     icons?: MountOptions["icons"];
     urlPolicy?: MountOptions["urlPolicy"];
+    allowedOrigins?: MountOptions["allowedOrigins"];
     injectStyles?: boolean;
     /** Unregisters the tools and stops drawing when it aborts. */
     signal?: AbortSignal;
@@ -52,7 +53,7 @@ export async function registerA2ui(host: ToolHost, options: RegisterOptions = {}
     const store = new A2uiStore(options);
     let mounted: Mounted | undefined;
     if (options.container) {
-        mounted = mountSurfaces({ container: options.container, store, icons: options.icons, urlPolicy: options.urlPolicy, injectStyles: options.injectStyles });
+        mounted = mountSurfaces({ container: options.container, store, icons: options.icons, urlPolicy: options.urlPolicy, allowedOrigins: options.allowedOrigins, injectStyles: options.injectStyles });
     }
     for (const tool of createA2uiTabTools(store, options)) await host.registerTool(tool, { signal: options.signal });
     const destroy = () => {
