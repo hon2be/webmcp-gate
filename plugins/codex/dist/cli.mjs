@@ -34025,8 +34025,7 @@ function scanInjection(value, limits = {}) {
       for (const rule of INJECTION_RULES) {
         const found = rule.re.exec(text2);
         if (found && !findings.some((item) => item.id === rule.id)) {
-          const from = Math.max(0, found.index - 20);
-          findings.push({ id: rule.id, excerpt: text2.slice(from, found.index + found[0].length + 20).replace(/\s+/g, " ") });
+          findings.push({ id: rule.id, excerpt: defaultMasker.maskTextSafe(found[0].slice(0, 80)).replace(/\s+/g, " ") });
         }
       }
     } else if (node2 !== null && typeof node2 === "object") {
@@ -34067,9 +34066,9 @@ function createInjectionGuard(options = {}) {
         const texts = collectStrings(context.result, options.judgeMinChars ?? 40, options.judgeMax ?? 12);
         for (const text2 of texts) {
           try {
-            const verdict = await options.judge.judge(text2.slice(0, options.judgeChunk ?? 1500));
+            const verdict = await options.judge.judge(defaultMasker.maskTextSafe(text2.slice(0, options.judgeChunk ?? 1500)));
             if (verdict.score >= threshold) {
-              findings.push({ id: "judge", excerpt: text2.replace(INVISIBLE, "").slice(0, 80).replace(/\s+/g, " ") });
+              findings.push({ id: "judge", excerpt: defaultMasker.maskTextSafe(text2.replace(INVISIBLE, "").slice(0, 80)).replace(/\s+/g, " ") });
               break;
             }
           } catch {

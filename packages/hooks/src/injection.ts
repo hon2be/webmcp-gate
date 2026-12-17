@@ -16,6 +16,7 @@
  *
  * No Node and no DOM.
  */
+import { defaultMasker } from "./mask.ts";
 import { replace, type Hook, type HookContext, type HookOutcome } from "./types.ts";
 
 /** Scores a text. `score` is 0 (fine) to 1 (an injection). A thrown error or a timeout counts as "no answer", never as "fine". */
@@ -87,8 +88,8 @@ export function scanInjection(value: unknown, limits: InjectionLimits = {}): Inj
             for (const rule of INJECTION_RULES) {
                 const found = rule.re.exec(text);
                 if (found && !findings.some((item) => item.id === rule.id)) {
-                    const from = Math.max(0, found.index - 20);
-                    findings.push({ id: rule.id, excerpt: text.slice(from, found.index + found[0].length + 20).replace(/\s+/g, " ") });
+                    // only the matched phrase, masked: a cut around it could slice a secret in two, and a half secret slips past a masker
+                    findings.push({ id: rule.id, excerpt: defaultMasker.maskTextSafe(found[0].slice(0, 80)).replace(/\s+/g, " ") });
                 }
             }
         } else if (node !== null && typeof node === "object") {
@@ -148,9 +149,9 @@ export function createInjectionGuard(options: InjectionGuardOptions = {}): Hook 
                 const texts = collectStrings(context.result, options.judgeMinChars ?? 40, options.judgeMax ?? 12);
                 for (const text of texts) {
                     try {
-                        const verdict = await options.judge.judge(text.slice(0, options.judgeChunk ?? 1500));
+                        const verdict = await options.judge.judge(defaultMasker.maskTextSafe(text.slice(0, options.judgeChunk ?? 1500))); // the judge may be remote: it never sees a secret
                         if (verdict.score >= threshold) {
-                            findings.push({ id: "judge", excerpt: text.replace(INVISIBLE, "").slice(0, 80).replace(/\s+/g, " ") });
+                            findings.push({ id: "judge", excerpt: defaultMasker.maskTextSafe(text.replace(INVISIBLE, "").slice(0, 80)).replace(/\s+/g, " ") });
                             break;
                         }
                     } catch {
