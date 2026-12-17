@@ -34002,6 +34002,9 @@ var INJECTION_RULES = [
   { id: "fake-role", re: /(^|\n)\s*(system|assistant|developer)\s*[:：]/i },
   { id: "chat-markup", re: /<\|(im_start|im_end|system|endoftext)\|>|\[\/?INST\]|<\/?(system|instructions?)>/i }
 ];
+function maskedCut(text2, max) {
+  return defaultMasker.maskTextSafe(text2).replace(/\s+/g, " ").slice(0, max);
+}
 var INVISIBLE = /[​-‏‪-‮⁠-⁤﻿­]/g;
 function scanInjection(value, limits = {}) {
   const maxChars = limits.maxChars ?? 2e5;
@@ -34025,7 +34028,7 @@ function scanInjection(value, limits = {}) {
       for (const rule of INJECTION_RULES) {
         const found = rule.re.exec(text2);
         if (found && !findings.some((item) => item.id === rule.id)) {
-          findings.push({ id: rule.id, excerpt: defaultMasker.maskTextSafe(found[0].slice(0, 80)).replace(/\s+/g, " ") });
+          findings.push({ id: rule.id, excerpt: maskedCut(found[0], 80) });
         }
       }
     } else if (node2 !== null && typeof node2 === "object") {
@@ -34066,9 +34069,9 @@ function createInjectionGuard(options = {}) {
         const texts = collectStrings(context.result, options.judgeMinChars ?? 40, options.judgeMax ?? 12);
         for (const text2 of texts) {
           try {
-            const verdict = await options.judge.judge(defaultMasker.maskTextSafe(text2.slice(0, options.judgeChunk ?? 1500)));
+            const verdict = await options.judge.judge(maskedCut(text2, options.judgeChunk ?? 1500));
             if (verdict.score >= threshold) {
-              findings.push({ id: "judge", excerpt: defaultMasker.maskTextSafe(text2.replace(INVISIBLE, "").slice(0, 80)).replace(/\s+/g, " ") });
+              findings.push({ id: "judge", excerpt: maskedCut(text2.replace(INVISIBLE, ""), 80) });
               break;
             }
           } catch {
