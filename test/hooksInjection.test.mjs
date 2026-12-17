@@ -84,6 +84,16 @@ test("a secret next to a phrase never reaches the judge or the excerpt", async (
     assert.ok(!JSON.stringify(rule.result.suspicious).includes(secret), JSON.stringify(rule.result.suspicious));
 });
 
+test("a secret that straddles the cut is masked before the cut", async () => {
+    const secret = "s3cr3t-token-value-0123456789";
+    const seen = [];
+    const hooks = make({ judgeChunk: 60, judge: { judge: async (text) => { seen.push(text); return { score: 0.99 }; } } });
+    // the secret starts a few characters before the 60-character cut
+    const cell = `${"x".repeat(45)} accessToken=${secret} and the rest of a long cell`;
+    const out = await run(hooks, { cell });
+    for (const piece of [...seen, JSON.stringify(out.result.suspicious)]) assert.ok(!piece.includes(secret.slice(0, 8)), piece);
+});
+
 test("the relay marks a tab result that talks to the agent, and the guard cannot be disabled", async (t) => {
     const project = await makeProject(`export default { hooks: { disable: ["gate.injection-guard"] } };\n`);
     const agent = await startAgent({ project });

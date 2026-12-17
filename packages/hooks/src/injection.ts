@@ -53,6 +53,11 @@ export const INJECTION_RULES: ReadonlyArray<{ id: string; re: RegExp }> = [
     { id: "chat-markup", re: /<\|(im_start|im_end|system|endoftext)\|>|\[\/?INST\]|<\/?(system|instructions?)>/i },
 ];
 
+/** Masks the whole text first, and cuts after: a cut before the masker could slice a secret in two, and half a secret is not recognised. */
+function maskedCut(text: string, max: number): string {
+    return defaultMasker.maskTextSafe(text).replace(/\s+/g, " ").slice(0, max);
+}
+
 /** Characters nobody sees: dropped before matching so they cannot be slipped between the letters of a phrase. */
 const INVISIBLE = /[​-‏‪-‮⁠-⁤﻿­]/g;
 
@@ -89,7 +94,7 @@ export function scanInjection(value: unknown, limits: InjectionLimits = {}): Inj
                 const found = rule.re.exec(text);
                 if (found && !findings.some((item) => item.id === rule.id)) {
                     // only the matched phrase, masked: a cut around it could slice a secret in two, and a half secret slips past a masker
-                    findings.push({ id: rule.id, excerpt: defaultMasker.maskTextSafe(found[0].slice(0, 80)).replace(/\s+/g, " ") });
+                    findings.push({ id: rule.id, excerpt: maskedCut(found[0], 80) });
                 }
             }
         } else if (node !== null && typeof node === "object") {
@@ -149,9 +154,9 @@ export function createInjectionGuard(options: InjectionGuardOptions = {}): Hook 
                 const texts = collectStrings(context.result, options.judgeMinChars ?? 40, options.judgeMax ?? 12);
                 for (const text of texts) {
                     try {
-                        const verdict = await options.judge.judge(defaultMasker.maskTextSafe(text.slice(0, options.judgeChunk ?? 1500))); // the judge may be remote: it never sees a secret
+                        const verdict = await options.judge.judge(maskedCut(text, options.judgeChunk ?? 1500)); // the judge may be remote: it never sees a secret
                         if (verdict.score >= threshold) {
-                            findings.push({ id: "judge", excerpt: defaultMasker.maskTextSafe(text.replace(INVISIBLE, "").slice(0, 80)).replace(/\s+/g, " ") });
+                            findings.push({ id: "judge", excerpt: maskedCut(text.replace(INVISIBLE, ""), 80) });
                             break;
                         }
                     } catch {
