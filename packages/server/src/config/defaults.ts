@@ -27,6 +27,8 @@ export const DEFAULTS: ResolvedConfig = {
     maxResultChars: 100_000,
     extras: {},
     tools: undefined,
+    hooks: undefined,
+    registerHooks: undefined,
     source: null,
     notice: null,
 };

@@ -30,6 +30,8 @@ These hold in every configuration. There is no option and no environment variabl
 - **There are no wildcards.** An allowed origin is `http(s)://host[:port]` and nothing else. `*`, `null`, other schemes, paths, queries and credentials are invalid. One parser is used for both the config file and `WEBMCP_GATE_ORIGINS`. An invalid environment entry is dropped with a notice, and if nothing valid is left the previous list (config file or defaults) stays. It never turns into "allow all".
 - **The relay listens on `127.0.0.1` only.**
 - **The code is never sent**, and the tab never reconnects by itself.
+- **Secrets are masked on the way out.** Tool results, error text, approval texts, the log and the hook record go through one masker (tokens, JWTs, `Authorization`/`Cookie`, secret-named keys, encoded forms, `wgate1.…` connection strings). It has no switch. If it fails, the value is hidden. Only `status.connection` and `copy_connection` show the connection string, because the person has to paste it.
+- **Hooks can only make a call stricter.** They cannot allow what a check refused, skip the person's approval or switch off the core masking. Hooks from a config load only after `trust`. See [hooks.md](hooks.md).
 
 ## Config trust
 

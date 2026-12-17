@@ -6,6 +6,8 @@ import type { z } from "zod";
 import type { A2uiOptions } from "../extras/a2ui.ts";
 import type { AttachFileOptions } from "../extras/attachFile.ts";
 import type { TabTool } from "@webmcp-gate/protocol";
+import type { HookConfig } from "@webmcp-gate/hooks";
+import type { HookHelpers, HookRegistry } from "../server/hooks.ts";
 
 /** One connected tab. */
 export interface TabStatus {
@@ -41,6 +43,8 @@ export interface BridgeStatus {
     notice: string | null;
     /** Custom tools or extras that failed to register. The relay still runs with the rest. */
     warnings: string[];
+    /** The lifecycle hooks in force (names, stages, whether they are core) and the last few records. Values are masked. */
+    hooks?: import("@webmcp-gate/hooks").HookStatus;
 }
 
 /** What custom tools get to reach the tab with. */
@@ -79,6 +83,16 @@ export interface Config {
     extras?: { attachFile?: AttachFileOptions; a2ui?: A2uiOptions };
     /** Registers your own MCP tools, same as any MCP server (`server.registerTool`). `z` is the bundled zod. */
     tools?: (server: McpServer, bridge: BridgeApi, z: typeof import("zod").z) => void | Promise<void>;
+    /**
+     * Lifecycle rules, no code needed: refuse a tool, only record it, or hide it. Rules and hooks can only make a call stricter.
+     * They are part of this file, so they run only after `webmcp-gate trust`, like everything else in it.
+     */
+    hooks?: HookConfig;
+    /**
+     * Adds your own hooks in code, like `tools` does for tools. A config file can't import, so the helpers (`refuse`, `approve`,
+     * `replace`, `proceed`, `mask`) come as the second argument. The core hooks (masking of results and approval texts) can't be switched off.
+     */
+    registerHooks?: (hooks: HookRegistry, helpers: HookHelpers) => void | Promise<void>;
 }
 
 /** Config with every default filled in. */
@@ -97,6 +111,8 @@ export interface ResolvedConfig {
     maxResultChars: number;
     extras: NonNullable<Config["extras"]>;
     tools: Config["tools"];
+    hooks: Config["hooks"];
+    registerHooks: Config["registerHooks"];
     /** Config file in use. */
     source: string | null;
     /** Why the config file was ignored, shown by `status`. */

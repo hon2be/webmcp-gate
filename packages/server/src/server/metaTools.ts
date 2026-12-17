@@ -17,6 +17,9 @@ export const RESERVED_TOOL_NAMES: readonly string[] = ["status", "copy_connectio
 const input = z.record(z.string(), z.unknown()).optional().describe("Input as shown by describe");
 const tab = z.string().optional().describe("Which connected tab: its id or label from status. Required when several are connected");
 
+/** What hooks see when a person is asked to pair a tab. It is the relay's own tool, not a page's. */
+const PAIRING_TOOL = { name: "confirm_pairing", kind: "relay", effect: "write" } as const;
+
 const MAX_INPUT_DEPTH = 8;
 /** What a tool that sends a tree (an A2UI surface: message, component, action, function call, argument …) may nest. The cleanup still runs, only the refusal point moves. */
 export const TREE_INPUT_DEPTH = 32;
@@ -63,13 +66,16 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
         { description: "Shows the connected tabs, and the pairing code (`connection`) that the user pastes into a page to connect it. Get a fresh code for each additional page. Show it to the user.", annotations: { readOnlyHint: true } },
         () => respond(max, async () => {
             const status = link.status();
+            const hooks = link.hooks.status();
             return {
                 ...status,
+                // the hook list and its last few records, so a person can see what is in force and what it did
+                hooks: { ...hooks, recent: hooks.recent.slice(-20) },
                 howToConnect: !status.listening
                     ? "No free port, so the relay could not open. Close another session or change the port in the config."
                     : status.tabs.length ? undefined : HOW_TO_CONNECT,
             };
-        }),
+        }, ["connection"]),
     );
 
     server.registerTool(
@@ -106,12 +112,16 @@ export function registerMetaTools(server: McpServer, link: TabLink, config: Pick
                     const peer = identity?.cli.status === "verified" ? `${identity.cli.product} (${identity.cli.publisher})` : "unverified";
                     const account = identity?.account ? `${identity.account.issuer} subject ${identity.account.subject}` : "unverified";
                     const details = identity ? ` Relay session: CLI ${peer}; account ${account}.` : "";
+                    const asked = await link.hooks.run("pre-approval", { tool: PAIRING_TOOL, message: `Connect the browser tab at ${origin} only if it shows ${confirmation}.${details}`, meta: { origin } });
+                    // a hook that refuses answers "no" for the person: the tab is not paired
+                    if (asked.refused !== undefined) return false;
                     const answer = await server.server.elicitInput({
                         mode: "form",
-                        message: `Connect the browser tab at ${origin} only if it shows ${confirmation}.${details}`,
+                        message: asked.message ?? `Connect the browser tab at ${origin} only if it shows ${confirmation}.${details}`,
                         requestedSchema: { type: "object", properties: {} },
                     }, { signal: extra.signal, timeout: 60_000 });
-                    return answer.action === "accept" && !extra.signal.aborted;
+                    if (answer.action !== "accept" || extra.signal.aborted) return false;
+                    return (await link.hooks.run("post-approval", { tool: PAIRING_TOOL, meta: { origin } })).refused === undefined;
                 });
                 return { approved };
             }),

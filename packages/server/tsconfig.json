@@ -2,7 +2,7 @@
     "extends": "../../tsconfig.base.json",
     "compilerOptions": {
         "noEmit": true,
-        "paths": { "@webmcp-gate/protocol": ["../protocol/src/index.ts"], "@webmcp-gate/a2ui": ["../a2ui/src/index.ts"] }
+        "paths": { "@webmcp-gate/protocol": ["../protocol/src/index.ts"], "@webmcp-gate/a2ui": ["../a2ui/src/index.ts"], "@webmcp-gate/hooks": ["../hooks/src/index.ts"] }
     },
     "include": ["src"]
 }

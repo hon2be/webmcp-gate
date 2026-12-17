@@ -15,6 +15,7 @@ import { findConfig, loadConfig } from "../config/load.ts";
 import { resolveAttachFile } from "../extras/attachFile.ts";
 import { hashFile, isTrusted, trust } from "../config/trust.ts";
 import { VERSION, createBridge } from "./createBridge.ts";
+import { gateMasker } from "./hooks.ts";
 import { TabLink } from "./tabLink.ts";
 
 const HELP = `webmcp-gate ${VERSION}
@@ -63,7 +64,7 @@ export default {
 };
 `;
 
-const log = (text: string) => console.error(text);
+const log = (text: string) => console.error(gateMasker.maskTextSafe(text));
 const out = (text: string) => console.log(text);
 
 async function serve(): Promise<void> {
@@ -142,6 +143,7 @@ async function check(): Promise<number> {
         `timeout:  ${config.callTimeoutMs}ms`,
         `attach:   ${attach ? (attach.ok ? `on, folder ${attach.setup.dir}` : attach.warning) : "(not configured)"}`,
         `tools():  ${config.tools ? "yes" : "no"}`,
+        `hooks:    ${config.hooks?.rules?.length ?? 0} rule(s), ${config.hooks?.disable?.length ?? 0} disabled, registerHooks ${config.registerHooks ? "yes" : "no"} (core masking is always on)`,
         config.notice ? `notice:   ${config.notice}` : "notice:   (none)",
     ].join("\n"));
     return config.notice || (attach && !attach.ok) || !listening ? 1 : 0;
