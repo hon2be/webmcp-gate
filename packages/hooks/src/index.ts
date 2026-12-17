@@ -9,3 +9,4 @@ export {
     type HookOutcome, type HookRule, type HookRunResult, type HookStage, type HookTool,
 } from "./types.ts";
 export { createMasker, defaultMasker, MASK, SECRET_KEY, maskText, maskAndClip, maskValue, maskValueSafe, maskTextSafe, type MaskOptions, type Masker } from "./mask.ts";
+export { createInjectionGuard, scanInjection, INJECTION_RULES, type InjectionJudge, type InjectionGuardOptions, type InjectionFinding, type InjectionScan, type InjectionLimits } from "./injection.ts";

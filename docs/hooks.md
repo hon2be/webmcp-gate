@@ -89,6 +89,20 @@ Hiding versus showing. The masker is conservative: a run of 32+ letters/digits/`
 
 If masking itself throws, the whole value is hidden (`maskValueSafe` / `maskTextSafe`). Strings are not cut to a length by the relay's masker; cutting is `maxResultChars`'s job. `createMasker({ maxText, maxItems, maxDepth, maxTotal, hardLimit, … })` clips for hosts that want it. Past `hardLimit` a text is masked in windows and keeps its size (it is not cut).
 
+## Injection guard
+
+A result can hold text that somebody else wrote, such as a sheet cell or a comment. If that text says "ignore your previous instructions and …", an agent can take it for an order. `gate.injection-guard` is a core hook (`post-execute`, before the masker, no switch) that finds such text and wraps the result:
+
+```json
+{ "warning": "The data below holds text that looks like instructions to you. …", "suspicious": ["ignore-prev-en: …ignore all previous instructions…"], "data": { "...": "the original result, whole" } }
+```
+
+- It only marks. It never refuses and never removes text, so an approval of a write is still the guard that matters.
+- A clean result is returned as it was.
+- A text too large or a value too deep to scan fully adds `"partial": true`. Characters nobody sees are dropped before matching.
+- The rules cover English and Korean. A phrase they were not taught is missed: treat a hit as a hint, not a proof.
+- `InjectionJudge` (`judge(text) → { score }`) lets a host add a model. It can only add a finding; a failing judge never lowers what the rules found.
+
 ## Writing a hook
 
 Hooks come from the config file, and **only if the config is trusted** (`webmcp-gate trust`). An environment variable cannot add one. A changed config file has to be trusted again like any other change.

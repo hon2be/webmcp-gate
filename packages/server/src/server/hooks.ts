@@ -5,7 +5,7 @@
  * (the origin check, the pairing, the ordering, the time limit), they do not replace any of it.
  */
 import {
-    approve, createHookRuntime, createMasker, proceed, refuse, replace,
+    approve, createHookRuntime, createInjectionGuard, createMasker, proceed, refuse, replace,
     type Hook, type HookConfig, type HookMatch, type HookRuntime,
 } from "@webmcp-gate/hooks";
 import type { ResolvedConfig } from "../config/types.ts";
@@ -53,6 +53,8 @@ const helpers: HookHelpers = {
 
 /** Core hooks. They have no switch, and a hook of the user stands before them in the stage, never behind. */
 const CORE_HOOKS: readonly Hook[] = [
+    // text in a result that talks to the agent is marked as data, before the masker runs (rules only here; a judge is added by the relay when one is set up)
+    createInjectionGuard(),
     {
         // a tab's answer, and what a custom tool gets back from `bridge.call`, never carries a secret out
         name: "gate.mask-result",
