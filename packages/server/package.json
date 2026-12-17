@@ -59,7 +59,7 @@
         "@webmcp-gate/hooks": "^0.4.0",
         "@webmcp-gate/protocol": "^0.4.0",
         "jose": "^6.2.19",
-        "ws": "^8.23.1",
+        "ws": "^8.23.2",
         "zod": "^4.6.6"
     }
 }
