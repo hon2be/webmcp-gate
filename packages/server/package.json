@@ -54,7 +54,7 @@
         "build": "node build.mjs"
     },
     "dependencies": {
-        "@modelcontextprotocol/sdk": "^1.32.2",
+        "@modelcontextprotocol/sdk": "^1.32.3",
         "@webmcp-gate/a2ui": "^0.2.0",
         "@webmcp-gate/hooks": "^0.4.0",
         "@webmcp-gate/protocol": "^0.4.0",
