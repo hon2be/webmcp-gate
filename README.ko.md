@@ -43,6 +43,8 @@ claude --plugin-dir ../../../plugins/claude
 
 "webmcp-gate 상태 보여 줘"라고 한 뒤, 나온 `wgate1.…` 문자열을 페이지에 붙여넣고 **Connect**를 누르세요. 그다음 에이전트에게 `demo.echo`를 읽으라고 하면 됩니다. 승인 창은 [`examples/02-approval`](examples/02-approval)에서 볼 수 있습니다.
 
+[Session Loop](examples/03-session-loop)에서는 두 마디를 연주하면 밴드가 합류하고, 완성된 합주를 WAV로 내려받을 수 있습니다.
+
 ## 플러그인 설치
 
 ```

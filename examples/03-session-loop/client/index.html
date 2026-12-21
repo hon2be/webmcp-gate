@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Session Loop · webmcp-gate</title>
+  <link rel="stylesheet" href="./studio.css" />
+  <main>
+    <header>
+      <span>WEBMCP-GATE　//　RHYTHM SYSTEM</span
+      ><span id="lamp">● STANDBY</span>
+    </header>
+    <h1>SESSION <em>LOOP</em></h1>
+    <p>두 마디를 연주하세요. 세 번째 마디부터 밴드가 합류합니다.</p>
+    <div class="cabinet">
+      <section class="highway" aria-label="합주 노트 레인">
+        <div class="marquee">
+          <b>LIVE STAGE</b><span id="stage">FREE PLAY</span>
+        </div>
+        <canvas
+          id="track"
+          aria-label="리드, 킥, 스네어, 하이햇, 베이스 레인"
+        ></canvas>
+        <div class="lanes">
+          <span>LEAD</span><span>KICK</span><span>SNARE</span><span>HAT</span
+          ><span>BASS</span>
+        </div>
+      </section>
+      <section class="deck">
+        <div class="settings">
+          <label
+            >장르<select id="genre">
+              <option>Funk</option>
+              <option>Bossa</option>
+              <option>House</option>
+            </select></label
+          >
+          <label
+            >입력<select id="source">
+              <option value="keys">피아노</option>
+              <option value="mic">마이크 · 보컬</option>
+            </select></label
+          >
+          <label
+            >템포 · BPM<input
+              id="bpm"
+              type="number"
+              min="60"
+              max="160"
+              value="100"
+          /></label>
+        </div>
+        <div class="transport">
+          <strong id="clock">00 : 00</strong>
+          <div id="meter" aria-hidden="true">● ○ ○ ○</div>
+        </div>
+        <p id="status" role="status">
+          녹음을 누르고 첫 박부터 연주하세요. 보컬 녹음에는 이어폰을 권장해요.
+        </p>
+        <button id="record">● 녹음 시작</button
+        ><button id="stop" disabled>■ 마디 끝에서 종료</button>
+      </section>
+    </div>
+    <section>
+      <h2>피아노 <small>A W S E D F T G Y H U J K</small></h2>
+      <div id="keys"></div>
+    </section>
+    <section id="result" hidden>
+      <h2>완성 테이크</h2>
+      <audio controls loop id="player"></audio>
+      <div>
+        <a id="take">테이크 WAV ↓</a><button id="hour">1시간 WAV ↓</button>
+      </div>
+    </section>
+    <details>
+      <summary>에이전트 연결 · webmcp-gate</summary>
+      <label
+        >연결 문자열<input
+          id="code"
+          type="password"
+          autocomplete="off"
+          placeholder="wgate1.…" /></label
+      ><button id="connect">연결</button><output id="linkState"></output>
+    </details>
+  </main>
+  <script type="module" src="./studio.js"></script>
+</html>

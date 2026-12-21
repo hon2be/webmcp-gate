@@ -43,6 +43,8 @@ claude --plugin-dir ../../../plugins/claude
 
 Ask "show the webmcp-gate status", paste the `wgate1.…` string into the page, press **Connect**, then ask the agent to read `demo.echo`. For the approval dialog, try [`examples/02-approval`](examples/02-approval).
 
+Try [Session Loop](examples/03-session-loop) to play two bars, hear the band join, and export a seamless mix.
+
 ## Install the plugin
 
 ```
